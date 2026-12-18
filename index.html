@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 86 -->
+<!-- AMADEUS-SIM BUILD 87 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5573,6 +5573,11 @@ function endTransaction(entry, redisplay){
     return bad('ERROR AT END OF TRANSACTION TIME\n' + miss.join('\n'),
       'الحفظ مش ناقص غير العناصر دي: ' + miss.join(' / ') + '. كل واحد ليه أمر: الاسم NM، السفر SS، الاتصال AP، التذاكر TK، والـ RF.');
   }
+  const changes = (entry.endsWith('K') && !Sim.pnr.ticketed) ? acceptPnrAdvice(Sim.pnr) : [];
+  /* نهاية الترانزاكشن بتحوّل حالات الشاشة لحالات الحجز: DK→HK، DW→HL، DN→HN */
+  const afterEnd = { DK:'HK', DW:'HL', DN:'HN' };
+  for (const seg of Sim.pnr.segments) if (afterEnd[seg.status]) seg.status = afterEnd[seg.status];
+  /* التكوين الأول بيتسجل بعد تحويل الحالة، فالتاريخ بيوري HK زي الحجز نفسه */
   const original = Sim.pnr.history.length ? null : Sim.pnr.numbered().flatMap(el=>{
     if (el.kind==='name') return [{kind:'name',label:el.ref.last+'/'+el.ref.first+(el.ref.title?' '+el.ref.title:'')}];
     if (el.kind==='seg') return [{kind:'air',label:Sim.pnr.segmentLine(el.ref,el.num).replace(/^\s*\d+\s+/,'')}];
@@ -5581,13 +5586,9 @@ function endTransaction(entry, redisplay){
     if (el.kind==='tk') return [{kind:'ticketing',label:'TK'+el.ref.type+(el.ref.date||'')}];
     return [];
   });
-  /* ERK بيقبل ردود الشركة وبيشيل السيجمنتس غير المؤكدة — بس مش على حجز مصدر */
-  const changes = (entry.endsWith('K') && !Sim.pnr.ticketed) ? acceptPnrAdvice(Sim.pnr) : [];
   /* أول حفظ: التكوين الأول بياخد الأرقام من 001، وبعده أي تغيير بيكمل من الرقم اللي بعده */
   if (original){ Sim.pnr.changes = []; Sim.pnr.histSeq = original.length; }
-  /* نهاية الترانزاكشن بتحوّل حالات الشاشة لحالات الحجز: DK→HK، DW→HL، DN→HN */
-  const afterEnd = { DK:'HK', DW:'HL', DN:'HN' };
-  for (const seg of Sim.pnr.segments) if (afterEnd[seg.status]) seg.status = afterEnd[seg.status];
+  /* ERK بيقبل ردود الشركة وبيشيل السيجمنتس غير المؤكدة — بس مش على حجز مصدر */
   Sim.pnr.saved = true;
   Sim.pnr.createdAt = Sim.pnr.createdAt || new Date();
   Sim.pnr.locator = Sim.pnr.locator || makeLocator();
@@ -8592,6 +8593,7 @@ function cmdPnrHistory(entry,p){
     });
   }
   const kinds={ON:'name',OS:'air',XS:'air',CS:'air',RM:'air',SR:'ssr',XS_S:'ssr',OP:'air',OT:'air'};
+  let rfShown = false;
   let seq = (p.changes||[]).reduce((a,c)=>Math.max(a,c.seq||0), (first && first.original ? first.original.length : 0));
   (p.changes||[]).forEach(ch=>{
     if (group && (kinds[ch.code]||'air')!==group) return;
@@ -8606,7 +8608,9 @@ function cmdPnrHistory(entry,p){
       seq += 1;
       out.push(`    ${String(seq).padStart(3,'0')} ${code}/${el.label} ${changed}`);
     });
-    if (tx.receivedFrom && !group){
+    /* سطر RF مرة واحدة بس، مهما كان عدد الترانزاكشنات المحفوظة */
+    if (tx.receivedFrom && !group && !rfShown){
+      rfShown = true;
       seq += 1;
       out.push(`    ${String(seq).padStart(3,'0')} RF-${tx.receivedFrom} DS ${ddmmm(tx.at)}`);
     }
