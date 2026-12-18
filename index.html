@@ -2975,7 +2975,8 @@ class PNR {
 
   paxCount(){ return this.names.filter(n => n.ptc !== 'INF').length || 0; }
 
-  addSegment(seg){ this.segments.push(seg); }
+  /* أي سيجمنت جديد يلغي الـTST: السعر القديم ما بقاش مطابق للخطة */
+  addSegment(seg){ if (this.tst) this.tst = null; this.segments.push(seg); }
 
   /* ترتيب العناصر زي ما أماديوس بيرقّمها: أسماء ثم سيجمنتس ثم الباقي */
   orderedElements(){
@@ -5308,7 +5309,7 @@ function cmdSS(entry){
     const n = parseInt(m[8], 10);
     Sim.pnr.addSegment({
       al: f.al, flt: f.flt, cls: m[3], dt, org: m[5], dst: m[6],
-      status: m[7] ? 'DW' : 'HK', pax: n, term: f.term, dep: f.dep, arr: f.arr,
+      status: m[7] ? 'DW' : 'DK', pax: n, term: f.term, dep: f.dep, arr: f.arr,
       arrNext: f.arrNext, eqp: f.eqp
     });
     ev('SS', { mode:'long', al:f.al, flt:f.flt, cls:m[3], org:m[5], dst:m[6], pax:n });
@@ -5337,7 +5338,7 @@ function cmdSS(entry){
   const out = [Sim.pnr.rpLine(Sim.pnr.locator)];
   for (const {row,cls} of hits){
     const seg = {al:row.al, flt:row.flt, cls, dt:row.dt || Sim.lastDisplay.dt, org:row.org || Sim.lastDisplay.org,
-      dst:row.dst || Sim.lastDisplay.dst, status:m[4] ? 'DW' : 'HK', pax, term:row.term, dep:row.dep,
+      dst:row.dst || Sim.lastDisplay.dst, status:m[4] ? 'DW' : 'DK', pax, term:row.term, dep:row.dep,
       arr:row.arr, arrNext:row.arrNext, eqp:row.eqp};
     Sim.pnr.addSegment(seg);
     if (!m[4]) row.seats[cls] -= pax;
@@ -5515,7 +5516,9 @@ function endTransaction(entry, redisplay){
     return [];
   });
   const changes = entry.endsWith('K') ? acceptPnrAdvice(Sim.pnr) : [];
-  for (const seg of Sim.pnr.segments) if (seg.status === 'DW') seg.status = 'HL';
+  /* نهاية الترانزاكشن بتحوّل حالات الشاشة لحالات الحجز: DK→HK، DW→HL، DN→HN */
+  const afterEnd = { DK:'HK', DW:'HL', DN:'HN' };
+  for (const seg of Sim.pnr.segments) if (afterEnd[seg.status]) seg.status = afterEnd[seg.status];
   Sim.pnr.saved = true;
   Sim.pnr.createdAt = Sim.pnr.createdAt || new Date();
   Sim.pnr.locator = Sim.pnr.locator || makeLocator();
@@ -6064,8 +6067,13 @@ function cmdTTP(entry){
   if (Sim.pnr.ticketed) return bad('INVALID - TICKET ALREADY ISSUED', 'التذكرة اتصدرت بالفعل على الحجز ده. لو محتاج إعادة إصدار، ده مسار تاني (Reissue) مش موجود في النسخة دي.');
   /* مفيش تذكرة على سيجمنت مش مؤكد: لازم الشركة ترجّع KK أو تقبل KL بـERK قبل الإصدار */
   const notHk = Sim.pnr.segments.find(sg => String(sg.status || 'HK').toUpperCase() !== 'HK');
-  if (notHk) return bad('VERIFY ITINERARY', 'السيجمنت ' + notHk.org + notHk.dst + ' حالته ' + (notHk.status || 'HK') +
-    ' مش HK. الشركة لازم تأكد الكرسي (KK) الأول — أو تقبل KL وتأكدها بـERK — وبعدها بس ينفع تصدر التذكرة.');
+  if (notHk){
+    const st = String(notHk.status || 'HK').toUpperCase();
+    if (st === 'DK' || st === 'DW' || st === 'DN')
+      return bad('VERIFY ITINERARY', 'السيجمنت ' + notHk.org + notHk.dst + ' لسه ' + st + ' — يعني الحجز ما أنهيتوش. اكتب ER (أو ET) الأول عشان الحالة تتحول لـHK، وبعدها اصدر التذكرة.');
+    return bad('VERIFY ITINERARY', 'السيجمنت ' + notHk.org + notHk.dst + ' حالته ' + st +
+      ' مش HK. الشركة لازم تأكد الكرسي (KK) الأول — أو تقبل KL وتأكدها بـERK — وبعدها بس ينفع تصدر التذكرة.');
+  }
 
   const t = Sim.pnr.tst;
   const s = Sim.pnr.segments[0];
@@ -7648,7 +7656,7 @@ function cmdSR(entry, P){
   if (SSR_MEALS.includes(code)){
     if (!P.segments.length) return bad('NO AIR SEGMENTS');
     const selection=segRows.length ? segRows.map(e=>e.ref) : P.segments;
-    if (selection.some(s=>!['HK','KK','RR'].includes(s.status))) return bad('MEAL NOT PERMITTED - SEGMENT NOT CONFIRMED');
+    if (selection.some(s=>!['HK','KK','RR','DK'].includes(s.status))) return bad('MEAL NOT PERMITTED - SEGMENT NOT CONFIRMED');
     const overlaps=(x,y)=>!x.length || !y.length || x.some(i=>y.includes(i));
     const duplicates=P.ssrs.some(el=>{
       const code=/^SSR ([A-Z]{4}) /.exec(el.text || '');
@@ -7824,7 +7832,7 @@ function practiceSeatEntry(entry,p){
   const rows=seatRowsInPnr(p);
   const last=Sim.lastSeatMap;
   const targets=m[4] ? rows.filter(x=>x.num===Number(m[4])) : last?.pnr===p && rows.some(x=>x.ref===last.seg) ? rows.filter(x=>x.ref===last.seg) : rows;
-  if (!targets.length || targets.some(x=>!['HK','KK','RR'].includes(x.ref.status))) return bad('CHECK SEGMENT ENTRY');
+  if (!targets.length || targets.some(x=>!['HK','KK','RR','DK'].includes(x.ref.status))) return bad('CHECK SEGMENT ENTRY');
   const requested=m[2];
   const assigned=/^(\d{1,3})([A-F]+)$/.exec(requested);
   const names=m[3] ? m[3].split(',').map(Number) : p.names.map((_,i)=>i+1).filter(i=>p.names[i-1].ptc!=='INF');
