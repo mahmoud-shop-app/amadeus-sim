@@ -844,6 +844,9 @@ html,body{overflow-x:hidden}
 
 
 #processing[hidden],.command-block[hidden]{display:none}
+/* مفيش حرف يتقطع على اليمين: السطر الطويل بيلف جوه البانة */
+.screen{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;overflow-x:hidden}
+.screen .l{white-space:pre-wrap;overflow-wrap:anywhere}
 
 </style>
 </head>
@@ -8590,6 +8593,10 @@ function initArea(key){
   input.addEventListener('keyup', () => updateStatus());
   input.addEventListener('input', () => updateStatus());
   input.addEventListener('click', () => updateStatus());
+  screen.addEventListener('scroll', () => {
+    if (area.snapFrame) return;
+    area.snapFrame = requestAnimationFrame(() => { area.snapFrame = 0; snapPaneScroll(area); refreshCommandCursor(area); });
+  });
   screen.addEventListener('mousedown', ev => {
     setActive(key);
     area.dragFrom = { x: ev.clientX, y: ev.clientY };
@@ -8655,6 +8662,7 @@ function setLayout(mode){
   const rs = $('#rail-split'); if (rs) rs.classList.toggle('on', mode !== '1');
   if (mode === '1'){ setBMode('terminal'); if (activeArea !== 'A') setActive('A'); }
   else if (!AREAS[activeArea] || AREAS[activeArea].pane.hidden) setActive(vis[vis.length - 1]);
+  requestAnimationFrame(()=>{try{fitAllPanes();}catch(e){}});
   requestAnimationFrame(() => {
     Object.keys(AREAS).forEach(k => {
       const a = AREAS[k];
@@ -8874,7 +8882,34 @@ function refreshCommandCursor(area){
   area.cursor.style.top=(input.offsetTop+(input.offsetHeight-height)/2)+'px';
   area.cursor.hidden=false;
 }
-window.addEventListener('resize',()=>{for(const a of Object.values(AREAS))refreshCommandCursor(a);});
+const PANE_COLUMNS=80;
+function fitPaneColumns(area){
+  const s=area?.screen;
+  if(!s || area.pane.hidden) return;
+  s.style.fontSize='';
+  const cs=getComputedStyle(s);
+  cursorMeasure=cursorMeasure || document.createElement('canvas').getContext('2d');
+  cursorMeasure.font=`${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const charW=cursorMeasure.measureText('M').width;
+  const usable=s.clientWidth-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0)-14;
+  const base=parseFloat(cs.fontSize);
+  if(!charW || usable<=0 || !base) return;
+  const fit=base*usable/(PANE_COLUMNS*charW);
+  if(fit<base) s.style.fontSize=(Math.max(11,Math.floor(fit*10)/10))+'px';
+  snapPaneScroll(area);
+}
+function snapPaneScroll(area){
+  const s=area?.screen;
+  if(!s) return;
+  const lh=parseFloat(getComputedStyle(s).lineHeight);
+  if(!lh) return;
+  const y=Math.round(s.scrollTop/lh)*lh;
+  if(Math.abs(y-s.scrollTop)>0.6) s.scrollTop=y;
+}
+function fitAllPanes(){
+  for(const a of Object.values(AREAS)){ fitPaneColumns(a); refreshCommandCursor(a); }
+}
+window.addEventListener('resize',()=>{for(const a of Object.values(AREAS)){fitPaneColumns(a);refreshCommandCursor(a);}});
 function cancelPendingCommand(area){
   if(area.pending)clearTimeout(area.pending.timer);
   area.pending=null;
@@ -8927,7 +8962,9 @@ function runIn(area, command){
     area.input.readOnly=false;
     area.pline.classList.remove('command-busy');
     area.screen.replaceChildren(part);
+    fitPaneColumns(area);
     area.screen.scrollTop=0;
+    snapPaneScroll(area);
     if(activeArea===area.key && !area.pane.hidden && !document.activeElement?.closest('dialog'))area.input.focus({preventScroll:true});
     if(res?.explain && typeof TEACH_MODE!=='undefined' && TEACH_MODE){const rt=$('#rec-text');if(rt)rt.textContent=res.explain;}
     updateStatus();
@@ -9771,6 +9808,7 @@ function demoBoot(){
   setInterval(clock, 20000);
   areaBoot('A');
   setActive('A');
+  requestAnimationFrame(()=>{try{fitAllPanes();}catch(e){}});
   renderSmartKeys('ready');
   $('#c-from').textContent = calc.from;
   $('#c-to').textContent = calc.to;
