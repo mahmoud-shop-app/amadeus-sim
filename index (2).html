@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 76 -->
+<!-- AMADEUS-SIM BUILD 85 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -956,6 +956,16 @@ html,body{overflow-x:hidden}
 .pline .p{margin-right:5px}
 .pline .cmd{padding-left:1px}
 
+
+/* أيقونات البانة: أكبر شوية وثابتة جوه رأس البانة نفسها */
+#pagehdr{position:relative}
+#panes .pane{position:relative}
+.ph-icons{position:absolute;top:0;bottom:auto;right:8px;height:22px;z-index:7;display:inline-flex;align-items:center;gap:11px;background:transparent;border:0}
+.ph-icons .gico{background:transparent;border:0;color:#3FBF4A;padding:0 3px;display:inline-flex;align-items:center}
+.ph-icons .gico svg{width:21px;height:21px;stroke:#3FBF4A;stroke-width:1.7;fill:none}
+.ph-icons .gsess{background:#2FA83C;color:#0B120C;border:0;border-radius:2px;padding:2px 7px;font-size:12.5px}
+.ph-icons .gscroll{color:#3FBF4A;font-size:11px;padding:1px 3px;border:1px solid #3FBF4A;border-radius:2px;line-height:1.1}
+
 </style>
 </head>
 <body>
@@ -1015,13 +1025,6 @@ html,body{overflow-x:hidden}
     <span id="panetitle" class="ph-txt">Command page</span>
     <span class="grow"></span>
     <span id="processing" role="status" aria-live="polite" hidden>Processing...</span>
-    <span class="ph-icons">
-      <button class="gico" type="button" title="History"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.3 5.1A5.2 5.2 0 1 1 2.9 8.2" fill="none"/><path d="M3.3 2.1v3.2h3.2" fill="none"/><path d="M8 5.3v3.1l2.1 1.2" fill="none"/></svg></button>
-      <button class="gico" data-lay="2h" type="button" title="Split top/bottom"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="1.8" y1="8" x2="14.2" y2="8"/></svg></button>
-      <button class="gico" data-lay="2v" type="button" title="Split side by side"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/></svg></button>
-      <button class="gico" data-lay="4" type="button" title="Four panes"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/><line x1="1.8" y1="8" x2="14.2" y2="8"/></svg></button>
-      <span class="gsess" title="Session">4505</span><span class="gscroll" title="Scroll">&#9650;</span>
-    </span>
   </div>
 
   </div>
@@ -2101,6 +2104,9 @@ const SRC = {
   price:      'https://servicehub.amadeus.com/c/portal/view-solution/965173/how-to-price-a-pnr-and-keep-the-booked-classes-cryptic-',
   fares:      'https://servicehub.amadeus.com/c/portal/view-solution/1014035744/fares-and-pricing-essentials-reference-guide',
   ticket:     'https://servicehub.amadeus.com/c/portal/view-solution/906462/how-to-issue-an-e-ticket-cryptic-',
+  voidDoc:    'https://servicehub.amadeus.com/c/portal/view-solution/775467/how-to-void-an-e-ticket-or-emd-cryptic-',
+  atcReissue: 'https://servicehub.amadeus.com/c/portal/view-solution/839096/amadeus-ticket-changer-atc-reissue-how-to-reissue-an-e-ticket-cryptic-',
+  emdIssue:   'https://servicehub.amadeus.com/c/portal/view-solution/797696/how-to-issue-an-emd-cryptic-',
   fqn:        'https://servicehub.amadeus.com/c/portal/view-solution/449896908/how-to-display-fare-notes-fqn-and-fare-rules-frn-cryptic-',
   tst:        'https://servicehub.amadeus.com/c/portal/view-solution/820197/how-to-display-a-tst-and-a-tst-history-cryptic-',
   eot:        'https://servicehub.amadeus.com/c/portal/view-solution/942980/how-to-end-the-transaction-in-a-pnr-with-et-or-er',
@@ -2413,11 +2419,11 @@ const ENTRIES = [
     status:'v', src:SRC.refundHow, srcName:'How to refund a ticket (Cryptic)' },
 
   { code:'TRDC', handler:'TRDC', cat:'ticketing',
-    en:'Void a processed refund (same day, market dependent)',
-    syn:'TRDC · TRDC/L<n> · TRDC/I-<n>',
-    ex:'TRDC',
-    note:'Only same day, only some airlines and markets - check HEETTyy.',
-    status:'v', src:SRC.refunds, srcName:'Refunds reference guide' },
+    en:'Void an e-ticket or an EMD on the day of issue',
+    syn:'TRDC · TRDC/L<n> · TRDC/TK<ticket> · TRDC<sequence from the report>',
+    ex:'TRDC/L5',
+    note:'Answers OK - DOCUMENT(S) CANCELLED. Only a registered, not yet confirmed document can be voided; a refunded or already voided one cannot.',
+    status:'v', src:SRC.voidDoc, srcName:'How to void an e-ticket or EMD (Cryptic)' },
 
   { code:'TJQ', handler:'TJQ', cat:'ticketing',
     en:'Sales report',
@@ -2469,19 +2475,26 @@ const ENTRIES = [
     note:'Adds the SSR and a TSM for the service.',
     status:'v', src:SRC.ssrGuide, srcName:'Reservations essentials' },
 
+  { code:'FXG', handler:'FXG', cat:'pnr',
+    en:'Price the chargeable services on the PNR and create the TSM',
+    syn:'FXG',
+    ex:'FXG',
+    note:'Run it after ST/16A created the chargeable SSR. The seat fee here is a training value, not an airline price.',
+    status:'v', src:SRC.seatsPnr, srcName:'How to book, price and issue a chargeable seat (Cryptic)' },
+
   { code:'TMI', handler:'TMI', cat:'pnr',
-    en:'Edit a TSM (fee, weight times rate, fare calculation)',
-    syn:'TMI/F<cur><amt> · /KG-<n>/ER-<rate> · /PC-<n>/ER-<rate> · /FC- · /FP- · /YI · /CR-',
-    ex:'TMI/KG-15/ER-75',
-    note:'The amount is weight times rate when KG is used.',
-    status:'v', src:SRC.ssrGuide, srcName:'Reservations essentials' },
+    en:'Set the form of payment on a TSM before the EMD is issued',
+    syn:'TMI/FP-<form of payment> · TMI/M<tsm list>/FP-<form of payment>',
+    ex:'TMI/FP-CASH',
+    note:'M3-5 selects several TSMs at once.',
+    status:'v', src:SRC.emdIssue, srcName:'How to issue an EMD (Cryptic)' },
 
   { code:'TTM', handler:'TTM', cat:'pnr',
-    en:'Issue the EMD (with TTP/TTM for ticket and EMD together)',
-    syn:'TTM · TTP/TTM · TTM/EPR-EMLA · TTP/TTM/ITR-EMLA/EPR-EMLA',
-    ex:'TTP/TTM',
-    note:'EPR-EMLA e-mails the EMD to the passenger.',
-    status:'v', src:SRC.ssrGuide, srcName:'Reservations essentials' },
+    en:'Issue the EMD from the TSM (with TTP/TTM for ticket and EMD together)',
+    syn:'TTM · TTM/M<tsm> · TTM/P<pax> · TTM/L<service line> · TTP/TTM · TTP/TTM/RT',
+    ex:'TTM',
+    note:'The EMD is a document on its own: it can be voided the same day with TRDC.',
+    status:'v', src:SRC.emdIssue, srcName:'How to issue an EMD (Cryptic)' },
 
   { code:'EWD', handler:'EWD', cat:'pnr',
     en:'Display the EMD',
@@ -2621,7 +2634,7 @@ const ENTRIES = [
     en:'Issue the e-ticket',
     syn:'TTP   |   TTP/RT   |   TTP/P1   |   TTP/S2,4-5',
     ex:'TTP',
-    note:'Documented. The PNR gains FA, FB, FE, FM, FP and FV lines.',
+    note:'Documented. The PNR gains FA, FB, FE, FM, FP and FV lines. /P tickets only the passengers named, /S only the segments named.',
     status:'v', src:SRC.ticket, srcName:'How to issue an e-ticket' },
 
   { code:'XE', handler:'XE', cat:'modify',
@@ -2949,6 +2962,9 @@ class PNR {
     this.ticketed = false;
     this.tst = null;
     this.ticketNumbers = [];
+    this.tickets = [];      // تذكرة لكل مسافر: {pax, num, amount, ptc, segs}
+    this.issuedPax = {};    // رقم المسافر → رقم تذكرته
+    this.ticketComplete = false;
     this.manualTickets = []; // FH references do not issue tickets or create e-ticket records
     this.fareLines = [];    // خطوط FA/FB/FE/FM/FP/FV بعد الإصدار
     this.svcs = [];         // عناصر SVC (PENF/RSVT) بعد ATC أو خدمة مدفوعة
@@ -2972,7 +2988,8 @@ class PNR {
 
   paxCount(){ return this.names.filter(n => n.ptc !== 'INF').length || 0; }
 
-  addSegment(seg){ this.segments.push(seg); }
+  /* أي سيجمنت جديد يلغي الـTST: السعر القديم ما بقاش مطابق للخطة */
+  addSegment(seg){ if (this.tst) this.tst = null; this.segments.push(seg); }
 
   /* ترتيب العناصر زي ما أماديوس بيرقّمها: أسماء ثم سيجمنتس ثم الباقي */
   orderedElements(){
@@ -3050,7 +3067,8 @@ class PNR {
         let s = numCol(el.num) + '.' + n.last.toUpperCase() + '/' + n.first.toUpperCase();
         if (n.title) s += ' ' + n.title;
         if (n.ptc === 'CHD') s += n.dob ? '(CHD/' + n.dob + ')' : '(CHD)';
-        if (n.inf) s += '(INF/' + n.inf + ')';
+        if (n.ptc === 'INF') s += n.dob ? '(INF/' + n.dob + ')' : '(INF)';
+        else if (n.inf) s += '(INF/' + n.inf + ')';
         L.push(s);
       } else if (el.kind === 'seg'){
         L.push(this.segmentLine(el.ref, el.num));
@@ -3063,9 +3081,11 @@ class PNR {
         L.push(numCol(el.num) + ' ' + txt);
       } else if (el.kind === 'tk'){
         const t = el.ref;
-        const val = t.type === 'OK' ? ('OK' + (t.date || '')) :
-                    t.type === 'TL' ? ('TL' + (t.date || '') + (t.time ? '/' + t.time : '')) :
-                    ('XL' + (t.date || '') + (t.time ? '/' + t.time : ''));
+        const office = (typeof OFFICE !== 'undefined' ? OFFICE : '');
+        const etba = this.ticketed ? '//ETBA' : '';
+        const val = t.type === 'OK' ? ('OK' + (t.date || '') + (office ? '/' + office : '') + etba) :
+                    t.type === 'TL' ? ('TL' + (t.date || '') + (t.time ? '/' + t.time : '') + (office ? '/' + office : '') + etba) :
+                    ('XL' + (t.date || '') + (t.time ? '/' + t.time : '') + (office ? '/' + office : '') + etba);
         L.push(numCol(el.num) + ' TK ' + val);
       } else if (el.kind === 'rm'){
         L.push(numCol(el.num) + ' ' + (el.ref.code || (el.ref.confidential ? 'RC' : 'RM')) + ' ' + el.ref.text);
@@ -4951,7 +4971,7 @@ const COND = {
   'INVALID ENTRY':                    [506,   'الإدخال معروف لكن فيه عنصر مش مقبول في العملية دي.'],
   'INVALID DATE':                     [425,   'التاريخ مش مقروء أو عدّى. اكتبه DDMMM زي 24DEC وفي المستقبل.'],
   'INVALID CITY PAIR':                [2235,  'المسار غلط: لازم كود مدينة/مطار صالح من وإلى، وميكونوش نفس المكان.'],
-  'CITY/AIRPORT NOT FOUND':           [1355,  'الكود مش في قاعدة المحاكي. راجع كود المدينة أو المطار.'],
+  'INVALID CITY/AIRPORT CODE':       [693,   'الكود مش في قاعدة المحاكي. راجع كود المدينة أو المطار.'],
   'NO FLIGHT':                        [2615,  'مفيش رحلة بالكارير/الرقم ده على المسار أو في التاريخ ده.'],
   'FLIGHT SEGMENT NOT FOUND':         [437,   'الرحلة مش موجودة في شاشة التوفر اللي على الشاشة.'],
   'CHECK SEGMENT ENTRY':              [157,   'راجع سطر السيجمنت: الكارير والرحلة والتاريخ والدرجة.'],
@@ -4959,7 +4979,7 @@ const COND = {
   'INVALID SEGMENT':                  [506,   'رقم السيجمنت غلط أو مش موجود في الحجز.'],
   'INVALID PASSENGER':                [506,   'رقم المسافر مش على الحجز. اعرض الحجز وشوف ترتيب الأسماء.'],
   'INVALID LINE NUMBER':              [2722,  'رقم السطر اللي كتبته مش موجود في الشاشة الحالية.'],
-  'INVALID ELEMENT NUMBER':           [2055,  'رقم العنصر مش موجود في الحجز.'],
+  'CHECK LINE NUMBER':               [42,    'رقم العنصر مش موجود في الحجز.'],
   'NO PNR FOUND FOR ':                [4199,  'مفيش حجز بالريسورد لوكيتر ده.'],
   'NO SUCH RECORD':                   [506,   'مفيش ريكورد بالرقم ده.'],
   'NEED NAME':                        [1436,  'الحجز من غير اسم. اكتب NM الأول.'],
@@ -4985,6 +5005,7 @@ const COND = {
   'REFUND ALREADY PROCESSED':         [2132,  'الكوبون اترد قبل كده. مينفعش يترد مرتين.'],
   'REFUND NOT PERMITTED - NON REFUNDABLE FARE': [9046, 'التذكرة غير قابلة للاسترداد حسب شروط سعرها.'],
   'NO EMD':                           [156,   'مفيش EMD على الحجز.'],
+  'DOCUMENT NOT AVAILABLE FOR VOID REQUEST': [7127, 'المستند مش مسجل على المكتب، أو اتأكد أو اترد قبل كده. الـvoid بيتم في نفس يوم الإصدار، وقبل أي استرداد أو إعادة إصدار.'],
   'NO SEATS AVAILABLE':               [3280,  'مفيش كراسي متاحة في الدرجة دي.'],
   'NO SEAT REQUEST':                  [1703,  'مفيش طلب كرسي على الحجز.'],
   'CLASS NOT AVAILABLE':              [2618,  'الدرجة/كلاس الحجز مش متاحة على الرحلة دي.'],
@@ -5210,7 +5231,7 @@ function cmdAN(entry){
   const orgTyped = bm[4], dstTyped = bm[5], timeTok = bm[6] || null;
   const org = (typeof CITY_CODES !== 'undefined' && CITY_CODES[orgTyped]) ? CITY_CODES[orgTyped] : orgTyped;
   const dst = (typeof CITY_CODES !== 'undefined' && CITY_CODES[dstTyped]) ? CITY_CODES[dstTyped] : dstTyped;
-  if (!AIRPORTS[org] || !AIRPORTS[dst]) return bad('CITY/AIRPORT NOT FOUND', 'Airport codes: ' + Object.keys(AIRPORTS).join(' '));
+  if (!AIRPORTS[org] || !AIRPORTS[dst]) return bad('INVALID CITY/AIRPORT CODE', 'Airport codes: ' + Object.keys(AIRPORTS).join(' '));
   if (org === dst) return bad('INVALID CITY PAIR', '');
 
   let airlines = null, exclude = [], classFilter = null, minSeats = 0, specificFlight = null;
@@ -5303,9 +5324,12 @@ function cmdSS(entry){
     const f = rows.find(r => r.al === m[1] && Number(r.flt) === Number(m[2]));
     if (!f) return bad('FLIGHT SEGMENT NOT FOUND', '');
     const n = parseInt(m[8], 10);
+    const dupLong = Sim.pnr.segments.some(x => x.al === f.al && String(x.flt) === String(f.flt) &&
+      x.org === m[5] && x.dst === m[6] && String(ddmmm(x.dt)) === String(ddmmm(dt)));
+    if (dupLong) return bad('FLIGHT ALREADY IN ITINERARY', 'الرحلة دي موجودة بالفعل في نفس اليوم على نفس المسار. الحجز ما اتغيرش.');
     Sim.pnr.addSegment({
       al: f.al, flt: f.flt, cls: m[3], dt, org: m[5], dst: m[6],
-      status: m[7] ? 'DW' : 'HK', pax: n, term: f.term, dep: f.dep, arr: f.arr,
+      status: m[7] ? 'DW' : 'DK', pax: n, term: f.term, dep: f.dep, arr: f.arr,
       arrNext: f.arrNext, eqp: f.eqp
     });
     ev('SS', { mode:'long', al:f.al, flt:f.flt, cls:m[3], org:m[5], dst:m[6], pax:n });
@@ -5334,8 +5358,11 @@ function cmdSS(entry){
   const out = [Sim.pnr.rpLine(Sim.pnr.locator)];
   for (const {row,cls} of hits){
     const seg = {al:row.al, flt:row.flt, cls, dt:row.dt || Sim.lastDisplay.dt, org:row.org || Sim.lastDisplay.org,
-      dst:row.dst || Sim.lastDisplay.dst, status:m[4] ? 'DW' : 'HK', pax, term:row.term, dep:row.dep,
+      dst:row.dst || Sim.lastDisplay.dst, status:m[4] ? 'DW' : 'DK', pax, term:row.term, dep:row.dep,
       arr:row.arr, arrNext:row.arrNext, eqp:row.eqp};
+    const dupBefore = Sim.pnr.segments.filter(x => x.al === seg.al && String(x.flt) === String(seg.flt) &&
+      x.org === seg.org && x.dst === seg.dst && String(ddmmm(x.dt)) === String(ddmmm(seg.dt))).length;
+    if (dupBefore) return bad('FLIGHT ALREADY IN ITINERARY', 'الرحلة دي موجودة بالفعل في نفس اليوم على نفس المسار. الحجز ما اتغيرش.');
     Sim.pnr.addSegment(seg);
     if (!m[4]) row.seats[cls] -= pax;
     ev('SS', {mode:'short', al:seg.al, flt:seg.flt, cls, org:seg.org, dst:seg.dst, pax});
@@ -5347,6 +5374,8 @@ function cmdSS(entry){
 /* ---------------- NM : names ---------------- */
 function cmdNM(entry){
   if (!Sim.pnr) return noPnr();
+  /* بعد الإصدار مفيش إضافة أو تغيير في الأسماء — ID codes بس */
+  if (Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'الاسم مينفعش يتغير أو يتضاف بعد إصدار التذكرة. المسموح بعد الإصدار هو إضافة ID codes (SSR DOCS) بس.');
   const m = /^NM(\d+)(.+)$/.exec(entry);
   if (!m) return bad('INVALID FORMAT', 'NM<n><LAST>/<FIRST> <TITLE> — e.g. NM1TRAINING/SAMPLE MR');
   const count = parseInt(m[1], 10);
@@ -5436,9 +5465,9 @@ function cmdAP(entry){
 /* ---------------- TK : ترتيب التذاكر ---------------- */
 function cmdTK(entry){
   if (!Sim.pnr) return noPnr();
-  let m = /^TKOK$/.exec(entry);
+  let m = /^TKOK(\d{1,2}[A-Z]{3})?(?:\/[A-Z0-9]{4,10})?$/.exec(entry);
   if (m){
-    Sim.pnr.ticketing = { type:'OK', date: ddmmm(simNow()) };
+    Sim.pnr.ticketing = { type:'OK', date: m[1] || ddmmm(simNow()) };
     ev('TK', { type:'OK' });
     return ok(Sim.pnr.display(), 'TKOK معناها إن مفيش حد زمني — التذكرة هتتصدر على طول. مناسبة للحجوزات اللي بتتصدر في نفس اليوم.');
   }
@@ -5511,14 +5540,17 @@ function endTransaction(entry, redisplay){
     if (el.kind==='tk') return [{kind:'ticketing',label:'TK'+el.ref.type+(el.ref.date||'')}];
     return [];
   });
-  const changes = entry.endsWith('K') ? acceptPnrAdvice(Sim.pnr) : [];
-  for (const seg of Sim.pnr.segments) if (seg.status === 'DW') seg.status = 'HL';
+  /* ERK بيقبل ردود الشركة وبيشيل السيجمنتس غير المؤكدة — بس مش على حجز مصدر */
+  const changes = (entry.endsWith('K') && !Sim.pnr.ticketed) ? acceptPnrAdvice(Sim.pnr) : [];
+  /* نهاية الترانزاكشن بتحوّل حالات الشاشة لحالات الحجز: DK→HK، DW→HL، DN→HN */
+  const afterEnd = { DK:'HK', DW:'HL', DN:'HN' };
+  for (const seg of Sim.pnr.segments) if (afterEnd[seg.status]) seg.status = afterEnd[seg.status];
   Sim.pnr.saved = true;
   Sim.pnr.createdAt = Sim.pnr.createdAt || new Date();
   Sim.pnr.locator = Sim.pnr.locator || makeLocator();
   const loc = Sim.pnr.locator;
   Sim.pnr.history.push({entry, at:simNow(), receivedFrom:Sim.pnr.receivedFrom, original, changes});
-  Sim.saved[loc] = Sim.pnr;
+  Sim.saved[loc] = clonePnr(Sim.pnr);
   const shown = Sim.pnr.display();
   Sim.lastLocator = loc;
   if (!redisplay) Sim.pnr = new PNR();
@@ -5581,10 +5613,32 @@ function cmdRT(entry){
   return bad('INVALID FORMAT', 'صيغة الاسترجاع: RT + الريسورد لوكيتر (6 حروف)، أو RT/ + اللقب.');
 }
 
+
+/* نسخة عميقة من الحجز: التواريخ بتتعاد كـDate، والبروتوتايب بيرجع PNR */
+function clonePnr(p){
+  if (!p) return p;
+  const seen = new WeakMap();
+  const walk = v => {
+    if (v instanceof Date) return new Date(v.getTime());
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object'){
+      if (seen.has(v)) return seen.get(v);
+      const o = {};
+      seen.set(v, o);
+      for (const k in v) if (Object.prototype.hasOwnProperty.call(v, k)) o[k] = walk(v[k]);
+      return o;
+    }
+    return v;
+  };
+  const c = walk(p);
+  if (typeof PNR === 'function') { try { Object.setPrototypeOf(c, PNR.prototype); } catch (e) {} }
+  return c;
+}
+
 function readSavedPnr(loc){
   const p = Sim.saved[loc];
   if (!p) return bad('NO PNR FOUND FOR ', 'No matching record locator in the simulator.');
-  Sim.pnr = p;
+  Sim.pnr = clonePnr(p);
   Sim.lastLocator = loc;
   ev('RT', {locator:loc});
   return ok(p.display());
@@ -5625,34 +5679,12 @@ function cmdRTPartial(groups){
 function cmdRTTN(){
   if (!Sim.pnr) return noPnr();
   const P = Sim.pnr;
-  /* عناصر التذاكر (FA/FH) بأرقامها في الـPNR */
+  /* نفس ريندرر عرض الحجز، بس على عناصر FA/FH — فالترقيم ولف السطر يطلعوا زي العرض بالحرف */
   const els = P.numbered().filter(e => /^(?:FA|FH[MAE]?)\s/.test(String((e.ref && e.ref.text) || '')));
-  const rows = [];
-  els.forEach(e => {
-    const txt = String((e.ref && e.ref.text) || '');
-    const m = /^(?:FA|FH[MAE]?)\s+(?:(?:PAX|INF)\s+)?(\d{3}-?\d{10})/.exec(txt);
-    if (m) rows.push({ num: e.num, tkt: m[1] });
-  });
-  if (!rows.length) return bad('NO TICKET RECORD', 'مفيش أرقام تذاكر على الحجز ده. أرقام التذاكر بتتولد بعد TTP وتظهر في عناصر FA.');
-
-  const tst = P.tst;
-  const cur = (tst && tst.currency) || 'EGP';
-  const amount = (tst ? tst.total : 0).toFixed(2);
-  const now = simNow();
-  const date = ddmmm(now) + String(now.getFullYear()).slice(2);
-  const segNums = P.numbered().filter(e => e.kind === 'seg').map(e => e.num);
-  const sFirst = segNums.length ? segNums[0] : 1;
-  const sLast = segNums.length ? segNums[segNums.length - 1] : sFirst;
-
-  const L = [''];
-  L.push(P.rpLine(P.locator));
-  rows.forEach((r, i) => {
-    L.push(String(r.num).padStart(3, ' ') + ' FA PAX ' + r.tkt + '/ETSV/' + cur + amount + '/' + date + '/' +
-      OFFICE + '/' + AGENT_SIGN);
-    L.push('    ' + AGENT_SIGN + '/S' + sFirst + '-' + sLast + '/P' + (i + 1));
-  });
-  return ok(L.join('\n'),
-    'RTTN بيعرض أرقام التذاكر الصادرة على الحجز بنفس شكل أماديوس: سطر RP، وبعده لكل راكب سطر FA PAX برقم التذكرة والمبلغ والتاريخ والمكتب، وتحته سطر بيه القطاعات ورقم الراكب.');
+  if (!els.length) return bad('NO TICKET RECORD', 'مفيش أرقام تذاكر على الحجز ده. أرقام التذاكر بتتولد بعد TTP وتظهر في عناصر FA.');
+  const out = P.display({ elements: els }).split('\n').filter(l => !/^RF /.test(l)).join('\n');
+  return ok('\n' + out,
+    'RTTN بيعرض عناصر التذاكر بس (FA/FH) بأرقامها في الحجز: رقم التذكرة والمبلغ والتاريخ والمكتب، وتحته سطر القطاع ورقم الراكب.');
 }
 
 /* ---------------- RTSVC ---------------- */
@@ -5703,15 +5735,24 @@ function cmdHE(entry){
 function cmdMD(){ return ok('', 'كل الردود في المحاكي بتظهر كاملة على الشاشة، فمش محتاج تنزّل صفحة. في أماديوس الحقيقي MD بتنزّل صفحة و MU بتطلع صفحة.'); }
 function cmdIG(entry){
   if (!Sim.pnr) return noPnr();
-  const hadLocator = Sim.pnr.locator;
-  if (hadLocator && Sim.saved[hadLocator]) Sim.pnr = Sim.saved[hadLocator];
+  /* السجل المحفوظ بيفضل زي ما هو وممكن ترجعه بـRT؛ الشاشة بس هي اللي بتتفضى */
   Sim.pnr = new PNR();
   ev('IG', {});
-  return ok('IGNORED', 'IG معناها إلغاء أي تعديل من غير حفظ. أي حاجة عملتها في الشاشة من آخر حفظ اتشالت.');
+  return ok('IGNORED', 'IG معناها إلغاء أي تعديل من غير حفظ. أي حاجة عملتها في الشاشة من آخر حفظ اتشالت، والحجز المحفوظ زي ما هو — تقدر ترجعه بـRT.');
 }
 function cmdIR(){
   if (!Sim.pnr) return noPnr();
-  return ok(Sim.pnr.display(), 'IR معناها إلغاء التعديلات وإعادة عرض الحجز زي ما كان محفوظ.');
+  const loc = Sim.pnr.locator;
+  if (loc && Sim.saved[loc]){
+    /* نرجع نسخة جديدة من المحفوظ، عشان أي تعديل بعد كده ما يلمسش السجل */
+    Sim.pnr = clonePnr(Sim.saved[loc]);
+    Sim.lastLocator = loc;
+    ev('IR', { locator: loc });
+    return ok(Sim.pnr.display(), 'IR رجّعت الحجز لآخر نسخة محفوظة: كل تعديل عملته بعد آخر ER اتشال، والسجل نفسه ما اتغيرش.');
+  }
+  Sim.pnr = new PNR();
+  ev('IR', {});
+  return ok('IGNORED', 'مفيش نسخة محفوظة للحجز اللي في الشاشة، فكل التعديلات اتشالت والشاشة اتنضفت. لو الحجز محفوظ، اكتب RT واللوكيتر.');
 }
 
 </script>
@@ -5725,6 +5766,15 @@ const TKT_PREFIX = { MS:'077', EK:'176', BA:'125', QR:'157', SV:'065', LH:'220',
 
 function paxName(p){ return (p.names[0].last + '/' + p.names[0].first + ' ' + (p.names[0].title || '')).trim(); }
 
+/* نسبة سعر كل نوع مسافر — قيم تدريبية: البالغ كامل، الطفل ٧٥٪، الرضيع ٣٣٪.
+   الأجرة نفسها بتيجي من fareFor() لنفس الـ fare basis، والنسبة بس هي اللي بتتغير. */
+const PTC_MUL = { ADT:1, CHD:0.75, INF:0.33 };
+function paxPtc(n){ const p = String((n && n.ptc) || 'ADT').toUpperCase(); return PTC_MUL[p] ? p : 'ADT'; }
+function paxFareAmount(fare, n){
+  const mul = PTC_MUL[paxPtc(n)] || 1;
+  return Math.round((fare.base * mul + fare.taxTotal) * 100) / 100;
+}
+
 function lastTktDate(){
   if (Sim.pnr.ticketing && Sim.pnr.ticketing.type === 'TL'){
     const d = parseDDMMM(Sim.pnr.ticketing.date);
@@ -5734,24 +5784,93 @@ function lastTktDate(){
   return ddmmm(t) + String(t.getFullYear()).slice(2) + '/23:59';
 }
 
+/* أجرة الرحلة كلها. كل زوج (A-B ثم B-A) بيتسعّر ذهاب وعودة من جدول الأسعار،
+   وأي سيجمنت لوحده بيتسعّر نص أجرة الزوج (اتجاه واحد). الناتج أجرة واحدة للرحلة
+   كلها + سطر البناء (NUC) اللي بيطلع تحت الـTST، عشان كل سيجمنت يوصل للحساب. */
+function fxAmount(v, from, to){
+  if (!from || !to || from === to) return v;
+  const a = RATES[from], b = RATES[to];
+  if (!a || !b) return v;
+  return Math.round(v / a.r * b.r * 100) / 100;
+}
+function itineraryFare(segments){
+  const comps = [];
+  for (let i = 0; i < segments.length; ){
+    const a = segments[i], b = segments[i + 1];
+    const f = fareFor(a.org, a.dst, a.cls);
+    if (b && b.org === a.dst && b.dst === a.org){
+      if (f) comps.push({ legs: [a, b], fare: f, oneWay: false });
+      i += 2;
+    } else {
+      if (f) comps.push({ legs: [a], fare: f, oneWay: true });
+      i += 1;
+    }
+  }
+  if (!comps.length) return null;
+  const cur = comps[0].fare.currency;
+  const taxMap = [];
+  comps.forEach(c => {
+    const conv = v => fxAmount(v, c.fare.currency, cur);
+    const amount = comps.length === 1 ? conv(c.fare.base) : (c.oneWay ? conv(c.fare.base) / 2 : conv(c.fare.base));
+    c.amount = Math.round(amount * 100) / 100;
+    c.legAmount = Math.round((c.amount / c.legs.length) * 100) / 100;
+    c.fare.taxes.forEach(t => {
+      const amt = Math.round(conv(t.amount) * (comps.length > 1 && c.oneWay ? 0.5 : 1) * 100) / 100;
+      const hit = taxMap.find(x => x.code === t.code);
+      if (hit) hit.amount += amt; else taxMap.push({ code: t.code, amount: amt });
+    });
+  });
+  const base = Math.round(comps.reduce((a, c) => a + c.amount, 0) * 100) / 100;
+  const taxes = taxMap.map(t => ({ code: t.code, amount: Math.round(t.amount * 100) / 100 }));
+  const taxTotal = Math.round(taxes.reduce((a, t) => a + t.amount, 0) * 100) / 100;
+  let cons = '';
+  comps.forEach((c, ci) => {
+    c.legs.forEach((leg, li) => {
+      if (ci === 0 && li === 0) cons += leg.org + ' ' + leg.al + ' ' + leg.dst + (comps.length === 1 ? ' ' : '') + c.legAmount.toFixed(2) + ' ';
+      else cons += leg.al + ' ' + leg.dst + c.legAmount.toFixed(2) + ' ';
+    });
+  });
+  const construction = cons.trim() + 'NUC' + base.toFixed(2) + 'END ROE1.00';
+  const last = comps[comps.length - 1].legs.slice(-1)[0];
+  const fare = Object.assign({}, comps[0].fare, {
+    base, taxes, taxTotal, total: Math.round((base + taxTotal) * 100) / 100,
+    currency: cur, org: comps[0].legs[0].org, dst: last.dst
+  });
+  return { fare, construction, components: comps };
+}
+
 /* ---------------- FXP / FXX : التسعير ---------------- */
 function pricePnr(entry, withTst){
   if (!Sim.pnr) return noPnr();
   if (!Sim.pnr.segments.length) return bad('NEED NAME/ITINERARY', 'مفيش سيجمنت في الحجز. لازم تحجز رحلة الأول (SS) قبل التسعير.');
   if (!Sim.pnr.names.length) return bad('NEED NAME', 'مفيش اسم في الحجز. أماديوس بيسعّر لكل مسافر، فلازم NM الأول.');
   const exchMode = !!(withTst && Sim.pnr.tst && (Sim.pnr.tst.mode === 'M' || Sim.pnr.tst.mode === 'R'));
-  if (withTst && Sim.pnr.tst && !exchMode) return bad('INVALID - TST EXISTS - DELETE TST', 'في TST موجود بالفعل على الحجز. لو عايز تسعّر من جديد، امسح القديم الأول أو عدّل عليه.');
+  /* FXP بيعيد التسعير ويستبدل الـTST — مش بيرفض */
 
   const s = Sim.pnr.segments[0];
-  const fare = fareFor(s.org, s.dst, s.cls);
+  const itf = itineraryFare(Sim.pnr.segments);
+  const fare = itf ? itf.fare : null;
   if (!fare) return bad('NO FARE', 'مفيش سعر مسجّل للمسار ده في المحاكي.');
-  const pax = Math.max(1, Sim.pnr.paxCount());
-  const total = fare.total * pax;
+  /* السعر بيتحسب لكل مسافر بنوعه: ADT كامل، CHD بنسبة الطفل، INF بنسبة الرضيع */
+  const names = (Sim.pnr.names.length ? Sim.pnr.names : [{ last:'TEST', first:'PAX', title:'MR', ptc:'ADT' }]);
+  const amounts = names.map(n => paxFareAmount(fare, n));
+  const pax = Math.max(1, names.length);
+  const total = Math.round(amounts.reduce((a, v) => a + v, 0) * 100) / 100;
   const cur = fare.currency;
-  const nm = paxName(Sim.pnr);
+  /* الـTST بيعرض أجرة نوع المسافر المسعّر: الطفل والرضيع على نسبة من نفس الـfare basis،
+     والضرايب زي ما هي. لو الحجز فيه أكتر من نوع، سطر كل مسافر فوق بيقول مبلغه. */
+  const ptcSeen = [];
+  names.forEach(n => { const p = paxPtc(n); if (ptcSeen.indexOf(p) < 0) ptcSeen.push(p); });
+  const ptcOne = ptcSeen.length === 1 ? ptcSeen[0] : 'ADT';
+  const ptcMul = PTC_MUL[ptcOne] || 1;
+  const tstFare = Object.assign({}, fare, {
+    base: Math.round(fare.base * ptcMul * 100) / 100,
+    total: Math.round((fare.base * ptcMul + fare.taxTotal) * 100) / 100
+  });
 
   const L = [];
-  L.push('01 ' + nm);
+  names.forEach((n, i) => L.push(String(i + 1).padStart(2, '0') + ' ' +
+    ((n.last || '') + '/' + (n.first || '') + (n.title ? ' ' + n.title : '')).trim().padEnd(24) + paxPtc(n)));
   L.push('');
   L.push('LAST TKT DTE ' + lastTktDate() + ' LT in POS');
   L.push('-'.repeat(60));
@@ -5764,19 +5883,27 @@ function pricePnr(entry, withTst){
   L.push('');
   const dstr = ddmmm(simNow()) + String(simNow().getFullYear()).slice(2);
   const rt = Sim.pnr.segments.length > 1;
-  const half = (fare.base / 2).toFixed(2);
-  const cons = rt
-    ? s.org + ' ' + s.al + ' ' + s.dst + half + ' ' + Sim.pnr.segments[1].al + ' ' + Sim.pnr.segments[1].dst + half
-    : s.org + ' ' + s.al + ' ' + s.dst + ' ' + fare.base.toFixed(2);
-  L.push(cur + ' ' + fare.base.toFixed(2).padStart(9) + '      ' + dstr + cons + 'NUC' + fare.base.toFixed(2) + 'END ROE1.00');
+  L.push(cur + ' ' + tstFare.base.toFixed(2).padStart(9) + '      ' + dstr + itf.construction);
   const taxLine = fare.taxes.map(t => cur + ' ' + t.amount.toFixed(2).padStart(8) + '-' + t.code).join('   ');
   L.push(cur + ' ' + fare.taxTotal.toFixed(2).padStart(9) + '   XT ' + taxLine);
-  L.push(cur + ' ' + total.toFixed(2).padStart(9) + (pax > 1 ? '   ' + pax + ' PAX' : ''));
+  /* نوع مسافر واحد = سطر واحد زي الأول. أنواع مختلفة = سطر لكل نوع وبعده الإجمالي */
+  const ptcGroups = [];
+  names.forEach((n, i) => {
+    const ptc = paxPtc(n);
+    const g = ptcGroups.find(x => x.ptc === ptc);
+    if (g) g.count++; else ptcGroups.push({ ptc, count: 1, amount: amounts[i] });
+  });
+  if (ptcGroups.length === 1){
+    L.push(cur + ' ' + total.toFixed(2).padStart(9) + (pax > 1 ? '   ' + pax + ' PAX' : ''));
+  } else {
+    ptcGroups.forEach(g => L.push(cur + ' ' + (g.amount * g.count).toFixed(2).padStart(9) + '   ' + g.count + ' PAX'));
+    L.push(cur + ' ' + total.toFixed(2).padStart(9) + '   ' + pax + ' PAX');
+  }
 
   if (exchMode && typeof tstEditBlock === 'function'){
     /* إعادة التسعير جوه ماسك التبادل: نفس الـ TST، أرقام جديدة، والضرايب الجديدة X */
     const t0 = Sim.pnr.tst;
-    t0.fare = fare;
+    t0.fare = tstFare;
     t0.total = total;
     t0.currency = cur;
     t0.segments = Sim.pnr.segments.slice();
@@ -5792,7 +5919,8 @@ function pricePnr(entry, withTst){
   const tst = {
     number: 'TST00001', created: ddmmm(simNow()), pricingEntry: withTst ? 'FXP' : 'FXX',
     lastTkt: lastTktDate(), od: s.org + Sim.pnr.segments[Sim.pnr.segments.length-1].dst,
-    fare, pax, total, currency: cur, segments: Sim.pnr.segments.slice()
+    fare: tstFare, pax, total, currency: cur, segments: Sim.pnr.segments.slice(),
+    ptcs: ptcGroups.map(g => g.ptc), amounts, ptc: ptcOne, construction: itf.construction
   };
   if (withTst){
     Sim.pnr.tst = tst;
@@ -6018,11 +6146,13 @@ function cmdTQT(entry){
   const t = Sim.pnr.tst, f = t.fare;
   const L = [];
   L.push(t.number + ' ' + OFFICE + ' ' + AGENT_SIGN + '/SU ' + t.created + ' ' + (t.mode || 'I') +
-    ' 0 LD ' + t.lastTkt + '  OD ' + t.od);
-  L.push('T-');
+    ' 0 LD ' + String(t.lastTkt || '').replace(/\//g, ' ') + '  OD ' + t.od);
+  L.push('T-E');
   L.push(t.pricingEntry);
   Sim.pnr.names.forEach((n, i) => {
-    L.push(' ' + (i+1) + '.' + n.last + '/' + n.first + (n.title ? ' ' + n.title : ''));
+    const line = ' ' + (i+1) + '.' + n.last + '/' + n.first + (n.title ? ' ' + n.title : '');
+    const amount = (t.amounts && t.amounts[i] != null) ? t.amounts[i] : null;
+    L.push(line.padEnd(30) + paxPtc(n) + (amount != null ? '  ' + f.currency + ' ' + amount.toFixed(2) : ''));
   });
   t.segments.forEach((s, i) => {
     L.push(' ' + (i+1) + '  ' + s.org + ' ' + s.al + ' ' + s.flt + ' ' + s.cls + ' ' + ddmmm(s.dt) + ' ' + s.dep +
@@ -6031,56 +6161,149 @@ function cmdTQT(entry){
   });
   L.push('FARE  F ' + f.currency + ' ' + f.base.toFixed(2).padStart(11));
   f.taxes.forEach((tx, i) => {
-    L.push((i === 0 ? 'TAX   ' : '      ') + 'X ' + f.currency + ' ' + tx.amount.toFixed(2).padStart(11) + '-' + tx.code);
+    L.push((i === 0 ? 'TAX   ' : '      ') + 'TX' + String(i + 1).padStart(3, '0') + ' X ' + f.currency + ' ' +
+      tx.amount.toFixed(2).padStart(11) + '-' + tx.code);
   });
   L.push('TOTAL ' + f.currency + ' ' + t.total.toFixed(2).padStart(11));
   L.push('GRAND TOTAL ' + f.currency + ' ' + t.total.toFixed(2).padStart(11));
-  const legs = t.segments;
-  const half = (f.base / Math.max(1, legs.length)).toFixed(2);
-  const cons = legs.length > 1
-    ? legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + half + ' ' + legs[1].al + ' ' + legs[1].dst + half
-    : legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + ' ' + f.base.toFixed(2);
-  L.push(cons + 'NUC' + f.base.toFixed(2) + 'END ROE1.00');
+  if (t.construction) L.push(t.construction);
+  else {
+    const legs = t.segments;
+    const half = (f.base / Math.max(1, legs.length)).toFixed(2);
+    const cons = legs.length > 1
+      ? legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + half + ' ' + legs[1].al + ' ' + legs[1].dst + half
+      : legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + ' ' + f.base.toFixed(2);
+    L.push(cons + 'NUC' + f.base.toFixed(2) + 'END ROE1.00');
+  }
+  /* عناصر التذكرة اللي على الحجز بتطلع تحت الـTST زي العرض الحقيقي */
+  Sim.pnr.numbered().filter(e => e.kind === 'fare' && /^(?:FE|FM|FP|FV)\s/.test(String((e.ref && e.ref.text) || '')))
+    .forEach(e => L.push(String(e.num).padStart(3, ' ') + ' ' + String(e.ref.text)));
   return ok(L.join('\n'), 'ده الـ TST: السعر المحفوظ على الحجز بالتفصيل — الأجرة الأساسية والضرايب والإجمالي. ده اللي التذكرة هتتصدر بيه.');
 }
 
-/* ---------------- TTP : الإصدار ---------------- */
+/* ---------------- TTP : الإصدار ----------------
+   TTP   |   TTP/P1,3   |   TTP/S2,4-5   |   TTP/TTM   |   TTP/RT
+   /P بيفتح تذكرة للمسافرين المحددين بس، والباقي يفضل يتذاكر بعد كده بـ TTP/P.
+   /S بيحدد السيجمنتس اللي بتتحول لكوبونات على التذكرة دي. */
+function ttpOptions(entry){
+  const opt = { pax: [], segs: [], ttm: false, rt: false, exch: false };
+  const rest = String(entry || '').slice(3);
+  if (!rest) return opt;
+  const list = txt => {
+    const out = [];
+    String(txt).split(',').forEach(part => {
+      const m = /^(\d+)(?:-(\d+))?$/.exec(part.trim());
+      if (m){ const a = parseInt(m[1], 10), b = parseInt(m[2] || m[1], 10); for (let i = a; i <= b; i++) out.push(i); }
+    });
+    return out;
+  };
+  for (const raw of rest.split('/').filter(x => x !== '')){
+    const p = raw.trim();
+    if (/^P[\d,\-]+$/.test(p)) opt.pax = opt.pax.concat(list(p.slice(1)));
+    else if (/^S[\d,\-]+$/.test(p)) opt.segs = opt.segs.concat(list(p.slice(1)));
+    else if (p === 'TTM') opt.ttm = true;
+    else if (p === 'RT') opt.rt = true;
+    else if (p === 'EXCH') opt.exch = true;
+    else if (/^(T\d+|PAX|INF|V[A-Z0-9]{2})$/.test(p)) { /* خيار مقبول ومش بيغير حاجة هنا */ }
+    else return { error: bad('INVALID FORMAT', 'خيارات TTP: /P<رقم المسافر> /S<رقم السيجمنت> /TTM /RT.') };
+  }
+  return opt;
+}
+
 function cmdTTP(entry){
   if (!Sim.pnr) return noPnr();
-  if (!Sim.pnr.tst) return bad('NEED TST', 'مفيش TST على الحجز. لازم تسعّر بـ FXP الأول، وبعدها تصدر بـ TTP.');
-  if (!Sim.pnr.ticketing) return bad('NEED TICKETING ARRANGEMENT', 'مفيش ترتيب تذاكر على الحجز. ضيف TKOK أو TKTL قبل الإصدار.');
-  if (Sim.pnr.ticketed) return bad('INVALID - TICKET ALREADY ISSUED', 'التذكرة اتصدرت بالفعل على الحجز ده. لو محتاج إعادة إصدار، ده مسار تاني (Reissue) مش موجود في النسخة دي.');
+  const P = Sim.pnr;
+  const opt = ttpOptions(entry);
+  if (opt.error) return opt.error;
+  if (!P.tst) return bad('NEED TST', 'مفيش TST على الحجز. لازم تسعّر بـ FXP الأول، وبعدها تصدر بـ TTP.');
+  if (!P.ticketing) return bad('NEED TICKETING ARRANGEMENT', 'مفيش ترتيب تذاكر على الحجز. ضيف TKOK أو TKTL قبل الإصدار.');
+  /* مفيش تذكرة على سيجمنت مش مؤكد: لازم الشركة ترجّع KK أو تقبل KL بـERK قبل الإصدار */
+  /* DK مؤكد قبل نهاية الترانزاكشن، فمسموح يتذاكر. غير المؤكد بس هو اللي بيوقف الإصدار */
+  const blocked = new Set(['HL','HN','HX','TK','UC','UN','NO']);
+  const notOk = P.segments.find(sg => blocked.has(String(sg.status || 'HK').toUpperCase()));
+  if (notOk) return bad('VERIFY ITINERARY', 'السيجمنت ' + notOk.org + notOk.dst + ' حالته ' + notOk.status +
+    ' — مش مؤكد. الشركة لازم تأكد الكرسي الأول (KK)، وبعدها اصدر التذكرة.');
 
-  const t = Sim.pnr.tst;
-  const s = Sim.pnr.segments[0];
+  const names = P.names.length ? P.names : [{ last:'TEST', first:'PAX', title:'MR', ptc:'ADT' }];
+  if (!P.issuedPax) P.issuedPax = {};
+  if (!P.tickets) P.tickets = [];
+  /* حجز قديم اتذاكر قبل النسخة دي: كل رقم تذكرة على الحجز بيتنسب للمسافرين بالترتيب */
+  if (!Object.keys(P.issuedPax).length && (P.ticketNumbers || []).length){
+    P.ticketNumbers.forEach((t, i) => { P.issuedPax[i + 1] = t; });
+  }
+  const pending = names.map((_, i) => i + 1).filter(i => !P.issuedPax[i]);
+  const targets = opt.pax.length ? opt.pax : pending;
+  if (!targets.length) return bad('INVALID - TICKET ALREADY ISSUED',
+    'كل المسافرين على الحجز عندهم تذاكر. لو محتاج إعادة إصدار، ده مسار تاني (Amadeus Ticket Changer).');
+  const noSuch = targets.find(i => !names[i - 1]);
+  if (noSuch) return bad('INVALID PASSENGER', 'مفيش مسافر بالرقم ' + noSuch + '. اعرض الحجز وشوف ترتيب الأسماء.');
+  const already = targets.find(i => P.issuedPax[i]);
+  if (already) return bad('INVALID - TICKET ALREADY ISSUED',
+    'المسافر P' + already + ' عنده تذكرة بالفعل (' + P.issuedPax[already] + '). حدد مسافر تاني: TTP/P<رقمه>.');
+
+  /* عدد المقاعد لازم يطابق عدد الأسماء */
+  /* الرضيع مش بياخد كرسي، فمقاعد السيجمنت بتتحسب بالبالغين والأطفال بس */
+  const seated = names.filter(n => paxPtc(n) !== 'INF').length;
+  const paxN = Math.max(1, seated);
+  const segPax = P.segments.length ? Number(P.segments[0].pax || 1) : paxN;
+  if (segPax !== paxN) return bad('NAMES/NUMBER UNEQUAL', 'عدد المقاعد على السيجمنت ' + segPax + ' وعدد الأسماء ' + paxN + '. لازم يتساووا قبل الإصدار.');
+
+  const t = P.tst;
+  const s = P.segments[0];
   const prefix = TKT_PREFIX[s.al] || '000';
-  const serial = String(Math.floor(1000000000 + Math.random() * 8999999999)).slice(0, 10);
-  const tkt = prefix + '-' + serial;
-  Sim.pnr.ticketNumbers.push(tkt);
-  Sim.pnr.ticketed = true;
-  Sim.pnr.ticketing = { type:'OK', date: ddmmm(simNow()) };
-  Sim.pnr.fareLines = [
-    { text: 'FA PAX ' + tkt + '/ET' + s.al + '/' + t.currency + t.total.toFixed(2) + '/' +
-        ddmmm(simNow()) + String(simNow().getFullYear()).slice(2) + '/' + OFFICE + '/XXXXXXXX' },
+  const now = simNow();
+  const dateTok = ddmmm(now) + String(now.getFullYear()).slice(2);
+  const segEls = P.numbered().filter(e => e.kind === 'seg').map(e => e.num);
+  const chosen = opt.segs.length ? opt.segs : segEls;
+  const badSeg = chosen.find(n => segEls.indexOf(n) < 0);
+  if (badSeg) return bad('CHECK SEGMENT ENTRY', 'مفيش سيجمنت بالرقم ' + badSeg + '. أرقام السيجمنتات هي نفس أرقام RT.');
+  const segTok = (chosen.length === segEls.length && segEls.length) ? String(segEls[segEls.length - 1]) : chosen.join(',');
+
+  /* في أماديوس كل راكب بياخد تذكرة لوحده: FA PAX للبالغ و FA INF للطفل الرضيع */
+  const faLines = [];
+  targets.forEach(paxNum => {
+    const n = names[paxNum - 1];
+    const ptc = paxPtc(n);
+    const serial = String(Math.floor(1000000000 + Math.random() * 8999999999)).slice(0, 10);
+    const tkt = prefix + '-' + serial;
+    const amount = paxFareAmount(t.fare, n);
+    P.ticketNumbers.push(tkt);
+    P.tickets.push({ pax: paxNum, num: tkt, amount, ptc, segs: chosen.slice() });
+    P.issuedPax[paxNum] = tkt;
+    faLines.push({ text: 'FA ' + (ptc === 'INF' ? 'INF' : 'PAX') + ' ' + tkt + '/ETMS/' + t.currency + amount.toFixed(2) + '/' +
+      dateTok + '/' + OFFICE + '/71212' + '\n    ' + '960/S' + segTok + '/P' + paxNum });
+  });
+  P.ticketed = true;
+  P.ticketing = { type:'OK', date: ddmmm(now) };
+  const hasBlock = (P.fareLines || []).some(l => /^FB /.test(String(l.text || '')));
+  P.fareLines = (P.fareLines || []).concat(hasBlock ? faLines : faLines.concat([
     { text: 'FB PAX 0000000000 TTP/RT OK ETICKET' },
     { text: 'FE PAX ' + (t.fare.refundable ? 'REFUNDABLE ' : 'NONREFUNDABLE ') + 'RESTRICTIONS APPLY -BG:' + s.al },
     { text: 'FM PAX *C*0.00' },
-    { text: 'FP ' + (Sim.pnr.fopLine || 'CASH') },
+    { text: 'FP ' + (P.fopLine || 'CASH') },
     { text: 'FV PAX ' + s.al }
-  ];
-  ev('TTP', { ticket: tkt, al: s.al, total: t.total, currency: t.currency });
-  return good(Sim.pnr.display(),
-    'التذكرة اتصدرت برقم ' + tkt + '. لاحظ خط FA — ده رقم التذكرة الإلكترونية، و FB بيقول إنها اتصدرت بأمر TTP. من اللحظة دي الاسم مينفعش يتغير، و FA مينفعش يتلغي.');
+  ]));
+  /* نسجّل مستند التذكرة بدري، عشان يفضل معروض بـ TWD حتى لو الـTST اتشال بعد تغيير تاريخ */
+  if (typeof ticketOf === 'function'){ P.eticket = null; ticketOf(P); }
+  const still = names.map((_, i) => i + 1).filter(i => !P.issuedPax[i]);
+  P.ticketComplete = still.length === 0;
+  const issuedNow = targets.map(i => 'P' + i + ' ' + P.issuedPax[i]).join(' / ');
+  ev('TTP', { tickets: issuedNow, al: s.al, total: t.total, currency: t.currency });
+  return good(P.display(),
+    'التذكرة اتصدرت لـ ' + issuedNow + '. لاحظ خط FA — ده رقم التذكرة الإلكترونية، و FB بيقول إنها اتصدرت بأمر TTP. ' +
+    'من اللحظة دي الاسم مينفعش يتغير، و FA مينفعش يتلغي.' +
+    (still.length ? ' باقي على الحجز من غير تذكرة: ' + still.map(i => 'P' + i).join(', ') + ' — تصدرهم بـ TTP/P' + still.join(',') + '.' : ''));
 }
 
 /* ---------------- XE : إلغاء عناصر ---------------- */
 function cmdXE(entry){
   if (!Sim.pnr) return noPnr();
-  const m = /^XE(\d+(?:[-,]\d+)*)$/.exec(entry);
-  if (!m) return bad('INVALID FORMAT', 'صيغة الإلغاء: XE + رقم العنصر. مثال: XE2 أو XE3-5 أو XE2,5');
+  const m = /^XE\s*(\d+(?:\s*[-,]\s*\d+)*)$/.exec(entry);
+  if (!m) return bad('CHECK FORMAT', 'صيغة الإلغاء: XE + رقم العنصر. مثال: XE2 أو XE3-5 أو XE2,5');
   const nums = [];
-  m[1].split(',').forEach(part => {
-    const rng = /^(\d+)-(\d+)$/.exec(part);
+  m[1].split(',').forEach(raw => {
+    const part = raw.trim();
+    const rng = /^(\d+)\s*-\s*(\d+)$/.exec(part);
     if (rng){ for (let i = parseInt(rng[1],10); i <= parseInt(rng[2],10); i++) nums.push(i); }
     else nums.push(parseInt(part, 10));
   });
@@ -6090,7 +6313,9 @@ function cmdXE(entry){
   const kinds = new Set(targets.map(t => t.kind));
   if (kinds.size > 1) return bad('INVALID FORMAT', 'مينفعش تلغي عناصر من أنواع مختلفة في نفس الأمر. العناصر اللي بتتلغي مع بعض لازم تكون من نفس النوع (سيجمنتس مع بعض، ملاحظات مع بعض).');
   const kind = targets[0].kind;
+
   if (kind === 'name' && Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'الاسم مينفعش يتلغي بعد إصدار التذكرة. (الرسالة دي غير مؤكدة من التوثيق — اتأكد من HE XE في الشاشة الحقيقية.)');
+  if (kind === 'fare') return bad('INVALID - TICKET RECORD', 'عنصر التذكرة (FA) مينفعش يتلغي بعد الإصدار. لو محتاج تلغي التذكرة نفسها ده مسار refund/reissue مش موجود في النسخة دي.');
 
   targets.sort((a,b) => b.num - a.num).forEach(t => {
     if (kind === 'seg') Sim.pnr.segments.splice(Sim.pnr.segments.indexOf(t.ref), 1);
@@ -6114,12 +6339,12 @@ function cmdSB(entry){
   if (!m) return bad('INVALID FORMAT', 'صيغة تغيير التاريخ: SB + التاريخ الجديد + رقم السيجمنت. مثال: SB28DEC2');
   const dt = parseDateOrNull(m[1]);
   if (!dt) return bad('INVALID DATE', 'التاريخ الجديد لازم يكون يوم+شهر وميكونش في الماضي.');
-  const idx = parseInt(m[2], 10) - 1;
-  const s = Sim.pnr.segments[idx];
-  if (!s) return bad('SEGMENT DOES NOT EXIST', 'رقم السيجمنت مش موجود. عندك ' + Sim.pnr.segments.length + ' سيجمنت.');
+  const el = parseInt(m[2], 10);
+  const s = segByElement(Sim.pnr, el);
+  if (!s) return bad('SEGMENT DOES NOT EXIST', 'مفيش سيجمنت بالرقم ده. الأرقام هي نفس أرقام RT.');
   s.dt = dt;
   if (Sim.pnr.tst) Sim.pnr.tst = null;
-  ev('SB', { seg: idx + 1, date: yymmdd(dt) });
+  ev('SB', { seg: el, date: yymmdd(dt) });
   return ok(Sim.pnr.display(),
     'التاريخ اتغير على السيجمنت. في الشغل الحقيقي ده مش تغيير مجاني: التذكرة القديمة بتتعدّل أو تتعاد إصدارها حسب قواعد السعر، وممكن يكون فيها غرامة — اقرا FQN*PE قبل ما تقول للعميل السعر.');
 }
@@ -6131,7 +6356,7 @@ function cmdXI(entry){
   Sim.pnr.segments = [];
   Sim.pnr.tst = null;
   ev('XI', { removed: n });
-  return ok(Sim.pnr.display(), 'كل سيجمنتس السفر اتشالت من الحجز. باقي العناصر (الاسم، الاتصال، الملاحظات) زي ما هي — امسحها بـ XE لو مش محتاجها.');
+  return ok(Sim.pnr.display(), 'كل سيجمنتس السفر اتشالت من الحجز. باقي العناصر (الاسم، الاتصال، الملاحظات) زي ما هي — امسحها بـ XE لو مش محتاجها. لو الحجز مصدر، التذكرة القديمة بتفضل على الحجز لحد ما تعمل إعادة إصدار (ATC) أو استرداد.');
 }
 
 /* ---------------- RM / RC ---------------- */
@@ -6147,24 +6372,31 @@ function cmdRM(entry, confidential){
 }
 
 /* ---------------- تغيير حالة السيجمنت ---------------- */
+/* رقم العنصر زي ما هو مطبوع في العرض، مش ترتيب السيجمنت في المصفوفة */
+function segByElement(P, n){
+  if (!P) return null;
+  const el = P.numbered().find(e => e.num === n);
+  return el && el.kind === 'seg' ? el.ref : null;
+}
+
 function cmdStatus(entry, m){
   if (!Sim.pnr) return noPnr();
-  const idx = parseInt(m[1], 10) - 1;
-  const s = Sim.pnr.segments[idx];
-  if (!s) return bad('SEGMENT DOES NOT EXIST', 'رقم السيجمنت مش موجود.');
+  const n = parseInt(m[1], 10);
+  const s = segByElement(Sim.pnr, n);
+  if (!s) return bad('SEGMENT DOES NOT EXIST', 'مفيش سيجمنت بالرقم ده في الحجز. الأرقام هي نفس أرقام RT.');
   s.status = m[2];
-  ev('STATUS', { seg: idx + 1, status: m[2] });
+  ev('STATUS', { seg: n, status: m[2] });
   return ok(Sim.pnr.display(), 'حالة السيجمنت بقت ' + m[2] + '. HK مؤكد، HL قائمة انتظار، UC غير مؤكد، UN غير ممكن، NO مرفوض.');
 }
 
 function cmdSeats(entry, m){
   if (!Sim.pnr) return noPnr();
-  const idx = parseInt(m[1], 10) - 1;
+  const el = parseInt(m[1], 10);
   const n = parseInt(m[2], 10);
-  const s = Sim.pnr.segments[idx];
-  if (!s) return bad('SEGMENT DOES NOT EXIST', 'رقم السيجمنت مش موجود.');
+  const s = segByElement(Sim.pnr, el);
+  if (!s) return bad('SEGMENT DOES NOT EXIST', 'مفيش سيجمنت بالرقم ده في الحجز. الأرقام هي نفس أرقام RT.');
   s.pax = n;
-  ev('SEATS', { seg: idx + 1, pax: n });
+  ev('SEATS', { seg: el, pax: n });
   return ok(Sim.pnr.display(), 'عدد المسافرين على السيجمنت بقى ' + n + '. لازم يطابق عدد الأسماء في الحجز.');
 }
 
@@ -6279,8 +6511,21 @@ function runEntry(raw){
   if (/^AN/.test(entry)) return cmdAN(entry);
   if (/^AC/.test(entry)) return cmdAC(entry);
   if (entry === 'MPAN') return Sim.lastNeutral ? ok(Sim.lastNeutral.display) : bad('NO DISPLAY');
-  if (/^\d{1,2}$/.test(entry) && Sim.lastAvail && Sim.lastAvail.rows && typeof cmdFlightInfo === 'function')
-    return cmdFlightInfo(Number(entry));
+  /* رقم لوحده: بيعرض عنصر الحجز لو فيه حجز مفتوح، وإلا سطر التوافر */
+  if (/^\d{1,2}(,\d{1,2})*$/.test(entry)){
+    const open = Sim.pnr && Sim.pnr.numbered().length;
+    if (open){
+      const nums = entry.split(',').map(Number);
+      const els = Sim.pnr.numbered().filter(el => nums.includes(el.num));
+      const missing = nums.filter(n => !Sim.pnr.numbered().some(el => el.num === n));
+      if (missing.length) return bad('CHECK LINE NUMBER', 'مفيش عنصر بالرقم ' + missing.join(',') + ' في الحجز.');
+      return ok(Sim.pnr.display({ elements: els }),
+        'عرض عناصر محددة من الحجز. الأرقام دي هي نفس أرقام RT، وممكن تكتب أكتر من واحد بفاصلة زي 3,5.');
+    }
+    if (Sim.lastAvail && Sim.lastAvail.rows && typeof cmdFlightInfo === 'function')
+      return cmdFlightInfo(Number(entry));
+    return bad('NO DISPLAY', 'مفيش حجز مفتوح ولا عرض توافر. اعمل RT للوكيتر أو AN للتوافر الأول.');
+  }
   m = /^DO([1-9]\d?)$/.exec(entry);
   if (m) return cmdFlightInfo(Number(m[1]));
   if (/^SS/.test(entry)) return cmdSS(entry);
@@ -6405,8 +6650,20 @@ function extraEntry(entry){
     return ok('AREA ' + k + ' SELECTED');
   }
   if ((m = /^JXB$/.exec(entry))){
-    if (window.__AREAS) { setLayout('2v'); setActive('B'); }
+    /* JXB بتفتح مساحة عمل تانية (B) — دي الحالة الوحيدة اللي فيها مساحتين */
+    if (typeof bindPaneToArea === 'function') bindPaneToArea('B', 'B');
+    setLayout('2v');
+    setActive('B');
     return ok('AREA B SIGNED IN\n' + areaTable());
+  }
+  if ((m = /^JM([AB])$/.exec(entry))){
+    const id = m[1];
+    if (id === 'B' && !(typeof WORK_AREAS !== 'undefined' && WORK_AREAS.B && WORK_AREAS.B !== WORK_AREAS.A))
+      return bad('NO AREA B', 'مفيش مساحة B. اعمل JXB الأول عشان تفتح مساحة تانية.');
+    if (typeof bindPaneToArea === 'function') bindPaneToArea(activeArea, id);
+    Sim = AREAS[activeArea].session;
+    setActive(activeArea);
+    return ok('AREA ' + id + ' SELECTED\n' + areaTable());
   }
   if (entry === 'JBT') return ok(areaTable());
 
@@ -6529,7 +6786,14 @@ function extraEntry(entry){
     if (Sim.pnr && P.names.length){
       const n = P.names[P.names.length - 1];
       if (m[4] === 'CHD'){ n.ptc = 'CHD'; n.dob = m[5]; }
-      else { n.inf = m[5]; }
+      else {
+        /* الرضيع بيبقى اسم لوحده في الحجز (اسم تاني بنفس اللقب)، مش علامة على اسم البالغ.
+           الصيغة: (INF/<اسم الرضيع>/<تاريخ الميلاد>) */
+        const dm = /^(.*?)\/(\d{2}[A-Z]{3}\d{2})$/.exec(m[5]);
+        const infFirst = dm ? dm[1] : m[5];
+        const dob = dm ? dm[2] : null;
+        P.names.push({ last: n.last, first: infFirst, title: '', ptc: 'INF', dob, inf: null });
+      }
     }
     return ok(P.display(), res.explain);
   }
@@ -6797,34 +7061,45 @@ function paxLabelOf(P){
 }
 
 /* ---------- التذكرة الإلكترونية ---------- */
-function ticketOf(P){
+function ticketOf(P, onlyNum){
   if (!P) return null;
-  if (P.eticket) return P.eticket;
+  if (!onlyNum && P.eticket) return P.eticket;
   if (!P.ticketNumbers || !P.ticketNumbers.length || !P.tst) return null;
   const t = P.tst, f = t.fare;
-  const num = P.ticketNumbers[P.ticketNumbers.length - 1];
+  const num = onlyNum || P.ticketNumbers[P.ticketNumbers.length - 1];
+  if (onlyNum && !P.ticketNumbers.some(x => String(x).replace(/-/g,'') === String(onlyNum).replace(/-/g,''))) return null;
+  /* التذكرة الواحدة ليها مبلغها هي (حسب PTC) وكوبونات السيجمنتس اللي اتحصصت لها */
+  const rec = (P.tickets || []).find(x => normalizeTicketNumber(x.num) === normalizeTicketNumber(num)) || null;
+  const segRefs = (rec && rec.segs && rec.segs.length)
+    ? P.numbered().filter(e => e.kind === 'seg' && rec.segs.indexOf(e.num) >= 0).map(e => e.ref)
+    : P.segments;
+  const perPax = rec && rec.amount != null ? rec.amount : t.total;
   P.eticket = {
     num: num, airline: num.slice(0, 3),
-    coupons: P.segments.map((s, i) => {
+    coupons: segRefs.map((s, i) => {
       const dt = s.dt instanceof Date ? s.dt : (parseDDMMM(s.dt) || simNow());
+      const prev = (P.eticket && P.eticket.coupons && P.eticket.coupons[i]) ? P.eticket.coupons[i].status : 'O';
       return { n: i + 1, org: s.org, dst: s.dst, al: s.al, flt: s.flt, cls: s.cls,
-               dt: ddmmm(dt), dep: s.dep || '0900', basis: f.basis, bag: f.bag, status: 'O' };
+               dt: ddmmm(dt), dep: s.dep || '0900', basis: f.basis, bag: f.bag, status: prev };
     }),
     base: f.base, taxes: f.taxes.map(x => ({ code: x.code, amount: x.amount, letter: 'X' })),
-    taxTotal: f.taxTotal, total: t.total, currency: t.currency, basis: f.basis,
+    taxTotal: f.taxTotal, total: perPax, currency: t.currency, basis: f.basis,
     issued: dmy(), office: OFFICE, fop: 'CASH', refundable: !!f.refundable,
     family: f.family, reissues: 0, adc: null,
     names: P.names.filter(n => n.ptc !== 'INF').map(n => (n.last || '').toUpperCase() + '/' + (n.first || '').toUpperCase()),
+    pax: rec ? rec.pax : 1, ptc: rec ? rec.ptc : 'ADT',
     fe: f.refundable ? 'REFUNDABLE' : 'NONREFUNDABLE',
     sac: String(num).replace(/\D/g, '').slice(-5)
   };
-  return P.eticket;
+  const built = P.eticket;
+  if (onlyNum){ P.eticket = built; return Object.assign({}, built); }
+  return built;
 }
 
 function couponLine(c){
-  return c.n + ' O' + c.org + ' ' + c.al + ' ' + String(c.flt).padEnd(4) + ' ' + c.cls + ' ' +
+  return c.n + ' ' + (c.status || 'O') + c.org + ' ' + c.al + ' ' + String(c.flt).padEnd(4) + ' ' + c.cls + ' ' +
     c.dt + String(c.dep || '').replace(':', '') + ' OK ' + String(c.basis).padEnd(9) + '  ' +
-    c.status + ' ' + c.dt + c.dt + ' ' + c.bag;
+    (c.status || 'O') + ' ' + c.dt + c.dt + ' ' + c.bag;
 }
 
 function tktBlock(tk,recordLocator){
@@ -6844,7 +7119,7 @@ function tktBlock(tk,recordLocator){
   tk.coupons.forEach(c => {
     const dt = (typeof parseDDMMM === 'function') ? parseDDMMM(c.dt) : null;
     const dow = dt ? DOW[(dowNum(dt) - 1 + 7) % 7] : '';
-    L.push(c.n + ' O' + c.org + ' ' + c.al + ' ' + String(c.flt).padEnd(4) + ' ' + c.cls + ' ' +
+    L.push(c.n + ' ' + (c.status || 'O') + c.org + ' ' + c.al + ' ' + String(c.flt).padEnd(4) + ' ' + c.cls + ' ' +
       c.dt + String(c.dep || '').replace(':', '') + ' OK NJR2R1RI  ' + dow);
   });
   L.push((cN.dst || ''));
@@ -6911,8 +7186,10 @@ function cmdTWD(entry, P){
     const number=/^(?:FA|FHE)\s+(?:(?:PAX|INF)\s+)?(\d{3}-?\d{10})(?!\d)/.exec(row?.ref?.text || '');
     if (!number || row.kind!=='fare') return missing();
     selected=exactElectronicTicket(number[1]);
+    if (!selected){ const tk=ticketOf(P, number[1]); if (tk) selected={tk,loc:P.locator}; }
   } else if (/^TKT\d{3}-?\d{10}$/.test(arg)){
     selected=exactElectronicTicket(arg.slice(3));
+    if (!selected){ const tk=ticketOf(P, arg.slice(3)); if (tk) selected={tk,loc:P.locator}; }
   } else if (!arg){
     const tk=ticketOf(P);
     if (tk) selected={tk,loc:P.locator};
@@ -7080,7 +7357,10 @@ function issueExchange(P, ending){
   nt.coupons.forEach(c => { c.basis = t.fare.basis; });
   P.eticket = nt;
   P.ticketed = true;
+  if (typeof ticketOf === 'function') ticketOf(P);
   P.exchangeEnding = ending;
+  /* الـTST اتحوّل لتذكرة فعلًا: مينفعش TTP تاني يصدر تبادل جديد منه */
+  if (t) t.exchanged = true;
 
   const segRange = 'S1-' + P.segments.length;
   P.fareLines = [
@@ -7190,7 +7470,9 @@ function cmdATCPrice(entry, P){
     created: ddmmm(simNow()), pricingEntry: code, lastTkt: lastTktDate(),
     od: P.segments[0].org + P.segments[P.segments.length - 1].dst,
     fare: n.fare, pax: Math.max(1, P.paxCount()), total: n.fare.total, currency: n.fare.currency,
-    segments: P.segments.slice(), mode: 'R', fareLetter: 'R', atc: true
+    segments: P.segments.slice(), mode: 'R', fareLetter: 'R', atc: true,
+    exchTaxes: n.fare.taxes.map(x => ({ letter: 'X', code: x.code, amount: x.amount })),
+    exchTotal: n.fare.total + (n.addColl || 0)
   };
   TSM_STORE.length = 0;
   if (n.penalty > 0) TSM_STORE.push({ n: 1, type: 'P', code: 'PENF', al: P.segments[0].al, amount: n.penalty, cur: n.cur });
@@ -7214,24 +7496,60 @@ function cmdATCPrice(entry, P){
     'خط FO اتبنى لوحده. راجع TQT و TQM/M1 قبل الإصدار.');
 }
 
+/* ---------- الخدمات المدفوعة: FXG ← TSM ← TMI ← TTM ----------
+   المصدر: «How to book price and issue a chargeable seat (Cryptic)»
+   و«How to issue an EMD (Cryptic)».
+   الكرسي المدفوع: ST/16A يعمل SSR RQST بحالة HK وبعلامة / في الأول،
+   FXG بيسعّره ويعمل TSM، TMI بيحط شكل الدفع، TTM بيصدر الـEMD.
+   الـTSM نفسه هو موديل engine-bag.js (tsmBlock / cmdTMI / cmdTTM). */
+const CHARGEABLE_SEAT_FEE = 350;   /* قيمة تدريبية بالجنيه المصري، بتتحول لعملة السيجمنت */
+function seatFeeIn(cur){
+  const to = (typeof RATES !== 'undefined') ? RATES[cur] : null;
+  if (!to || !RATES.EGP) return CHARGEABLE_SEAT_FEE;
+  return Math.round(CHARGEABLE_SEAT_FEE / RATES.EGP.r * to.r);
+}
+function chargeableSeatSsrs(P){ return (P.ssrs || []).filter(el => el.chargeable); }
+
+function cmdFXG(entry, P){
+  const seats = chargeableSeatSsrs(P);
+  if (!seats.length) return bad('NO SEAT REQUEST',
+    'مفيش كرسي مدفوع على الحجز. الكرسي المدفوع بيتحجز برقمه: ST/16A — ساعتها الـSSR بيطلع بعلامة / وSEE RTSTR.');
+  const segs = P.numbered().filter(e => e.kind === 'seg');
+  const rows = [];
+  P.tsms = P.tsms || [];
+  const before = P.tsms.length;
+  seats.forEach(el => {
+    const ps = el.practiceSeat || {};
+    const segEl = segs.find(x => x.num === Number(ps.segNum)) || segs[0];
+    const seg = segEl ? segEl.ref : P.segments[0];
+    const fare = seg ? fareFor(seg.org, seg.dst, seg.cls) : null;
+    const cur = (fare && fare.currency) || 'EGP';
+    const amount = seatFeeIn(cur);
+    const pax = Number(ps.person || 1);
+    const dt = seg ? (seg.dt instanceof Date ? seg.dt : (parseDDMMM(seg.dt) || simNow())) : simNow();
+    rows.push(String(pax).padStart(2, '0') + ' ' + paxLabelOf(P).padEnd(18) + paxPtc(P.names[pax - 1]) +
+      '  0B5 RQST 1  ' + (seg ? seg.al : '') + String(seg ? seg.flt : '').padEnd(5) + ' ' +
+      ddmmm(dt) + '  ' + cur + amount + '  ' + cur + '0  ' + cur + amount);
+    P.tsms.push({ n: P.tsms.length + 1, type: 'P', code: '0B5', al: seg ? seg.al : '',
+      cur, amount, rfic: '0B5', rficGroup: 'A', desc: 'CHARGEABLE SEAT', weight: 0, rate: 0,
+      issued: false, seg: segEl ? segEl.num : 1, org: seg ? seg.org : '', dst: seg ? seg.dst : '' });
+  });
+  const L = ['PASSENGER          PTC  OC   SRV NP  PR  FLGT   DATE  FARE    TAX    TOTAL'];
+  rows.forEach(r => L.push(r));
+  P.tsms.slice(before).forEach(t => L.push('TSM ' + t.n + ' STORED ' + money(t.cur, t.amount)));
+  ev('FXG', { tsms: P.tsms.length - before });
+  return ok(L.join('\n'),
+    'الكرسي المدفوع اتسعّر واتعمل له TSM برقمه. السعر هنا قيمة تدريبية ثابتة محوّلة لعملة السيجمنت، ' +
+    'مش سعر شركة الطيران الحقيقي. بعد كده: TMI/FP-CASH لشكل الدفع، و TTM لإصدار الـEMD.');
+}
+
 function cmdTQM(entry, P){
   const m = /^TQM(?:\/M(\d+))?$/.exec(entry);
-  if (!P.tsms || !P.tsms.length) return bad('NO TSM', 'مفيش TSM على الحجز. TSM بيتعمل من ATC (FXQ/FXO) أو من خدمة مدفوعة.');
+  if (!P.tsms || !P.tsms.length) return bad('NO TSM', 'مفيش TSM على الحجز. الـTSM بيتعمل من FXG (خدمة مدفوعة) أو من FXQ/FXO (ATC).');
   const pick = m[1] ? P.tsms.filter(t => t.n === Number(m[1])) : P.tsms;
-  if (!pick.length) return bad('NO TSM', 'رقم TSM غير موجود.');
-  if (pick.length === 1 && pick[0].rfic && typeof tsmBlock === 'function'){
-    return ok(tsmBlock(P, pick[0]), 'ده TSM الخدمة المدفوعة: RFISC والوزن والسعر. بيتحوّل EMD وقت الإصدار.');
-  }
-  const L = [];
-  pick.forEach(t => {
-    L.push('TSM ' + String(t.n).padStart(4, '0') + '  TYPE ' + t.type + '  PAX 1  AL ' + t.al);
-    L.push('  SVC ' + t.al + ' HK1 ' + t.code);
-    L.push('  FARE  ' + money(t.cur, t.amount));
-    L.push('  TAX   0.00');
-    L.push('  TOTAL ' + money(t.cur, t.amount));
-    L.push('');
-  });
-  return ok(L.join('\n').trim(), 'الـ TSM هو السطر المالي للخدمة: الغرامة (PENF) أو القيمة المتبقية (RSVT). بيتحوّل EMD وقت الإصدار لو الطريقة EMD.');
+  if (!pick.length) return bad('NO TSM', 'رقم TSM غير موجود. TQM من غير رقم بيعرض كل الـTSM.');
+  return ok(pick.map(t => tsmBlock(P, t)).join('\n\n'),
+    'ده TSM: السطر المالي للخدمة — RFIC/RFISC بيقولوا نوع الخدمة (0B5 = كرسي مدفوع)، وفيه الأجرة والضريبة والإجمالي وشكل الدفع. TTM بيحوّله EMD.');
 }
 
 function cmdFQNATC(entry){
@@ -7333,6 +7651,8 @@ function cmdTRF(entry, P){
   if (cp) opts.penalty = Number(cp[1]);
   if (!tk) return bad('TICKET NOT FOUND',
     'مفيش تذكرة على الحجز ده. الاسترداد محتاج تذكرة: TRF<رقم التذكرة> أو TRF/L<رقم سطر FA>. ولو التذكرة أقدم من 180 يوم لازم تعمل سجل استرداد فاضي بإيدك.');
+  const already = tk.refunded || (Array.isArray(tk.coupons) && tk.coupons.length && tk.coupons.every(c => c.status === 'R'));
+  if (already) return bad('REFUND ALREADY PROCESSED', 'التذكرة دي اتعملها استرداد بالفعل. الكوبونات بقت R، ومينفعش تستردها تاني.');
   if (opts.emd) return bad('EMD REFUND - RECORD SHAPE NOT VERIFIED IN THIS BUILD',
     'استرداد الـ EMD أمره TRF<رقم>/EMD لكن شكل السجل مش موثّق في السبيكة، فمش هيتمثّل هنا بدل ما أألّفه.');
   if (!tk.refundable && !/\/ATC\/INV/.test(raw) && !/WA/.test(raw))
@@ -7432,7 +7752,7 @@ function cmdTRFU(entry, P){
 function processRefund(P, rec, how){
   const tk = P.eticket || P.oldTicket;
   rec.processed = true;
-  if (tk) tk.coupons.forEach(c => { c.status = 'R'; });
+  if (tk){ tk.coupons.forEach(c => { c.status = 'R'; }); tk.refunded = true; }
   if (P.fareLines) P.fareLines.forEach(l => {
     l.text = l.text.replace('/ET', '/ER');
   });
@@ -7453,7 +7773,7 @@ function processRefund(P, rec, how){
 function cmdTRFP(entry, P){
   const rec = P.refund;
   if (!rec) return bad('NO REFUND RECORD', 'مفيش سجل استرداد. اكتب TRF الأول.');
-  if (rec.processed) return bad('REFUND ALREADY PROCESSED', 'الاسترداد اتنفّذ بالفعل. لو نفس اليوم ممكن TRDC يلغيه (حسب السوق والشركة).');
+  if (rec.processed) return bad('REFUND ALREADY PROCESSED', 'الاسترداد اتنفّذ بالفعل. مينفعش يتنفذ مرتين.');
   return processRefund(P, rec, rec.atc ? 'ATC' : 'MANUAL');
 }
 
@@ -7464,14 +7784,83 @@ function cmdTRFIG(entry, P){
   return ok('REFUND RECORD IGNORED', 'السجل اتلغى من غير تنفيذ. التذكرة زي ما هي.');
 }
 
+/* ---------- TRDC : void نفس اليوم لتذكرة إلكترونية أو EMD ----------
+   المصدر: Service Hub «How to void an e-ticket or EMD (Cryptic)»
+   TRDC/L<n> من سطر FA أو FH · TRDC/TK<رقم المستند> · TRDC/<رقم التسلسل من التقرير>
+   الرد الموثق: OK - DOCUMENT(S) CANCELLED
+   لو فيه أكتر من سطر FA/FH ومفيش رقم سطر: SELECT FA OR FH LINE NUMBER
+   اللي بيتم إلغاؤه: مستند مسجل ولسه ما اتأكدش (ما اتردش وما اتلغاش). */
+function trdcDocOf(text){
+  const m = /(\d{3}-?\d{10})/.exec(String(text || ''));
+  return m ? m[1] : null;
+}
 function cmdTRDC(entry, P){
-  const rec = P.refund;
-  if (!rec || !rec.processed) return bad('NO PROCESSED REFUND', 'مفيش استرداد متنفّذ يتلغي.');
-  rec.processed = false;
-  const tk = P.eticket || P.oldTicket;
-  if (tk) tk.coupons.forEach(c => { c.status = 'O'; });
-  if (P.fareLines) P.fareLines.forEach(l => { l.text = l.text.replace('/ER', '/ET'); });
-  return ok('REFUND CANCELLED (TRDC)', 'الاسترداد اتلغي في نفس اليوم: الكوبونات رجعت O وخط FA رجع ET. بعد يوم العمل TRDC مابيشتغلش — تراجع HEETTyy.');
+  if (!P) return noPnr();
+  const raw = String(entry || '').replace(/^TRDC/, '').replace(/^\//, '').trim();
+  const fareRows = P.numbered().filter(e => e.kind === 'fare' && /^(?:FA|FH)/.test(String((e.ref && e.ref.text) || '')));
+  const notAvail = why => bad('DOCUMENT NOT AVAILABLE FOR VOID REQUEST', why ||
+    'المستند مش مسجل على المكتب ده، أو اتأكد/اترد قبل كده — الـvoid بيتم في نفس يوم الإصدار وقبل أي استرداد.');
+
+  let number = null;
+  if (!raw){
+    if (fareRows.length > 1) return bad('SELECT FA OR FH LINE NUMBER', 'الحجز فيه أكتر من رقم مستند. حدد السطر: TRDC/L<رقم سطر FA أو FH>.');
+    if (!fareRows.length) return notAvail('مفيش FA أو FH على الحجز، فمفيش مستند يتم إلغاؤه. الـvoid بيتم على تذكرة أو EMD صادر.');
+    number = trdcDocOf(fareRows[0].ref.text);
+  } else if (/^L[1-9]\d*$/.test(raw)){
+    const num = Number(raw.slice(1));
+    const row = P.numbered().find(el => el.num === num);
+    if (!row) return bad('INVALID LINE NUMBER', 'مفيش عنصر بالرقم ده في الحجز.');
+    if (row.kind !== 'fare' || !/^(?:FA|FH)/.test(String((row.ref && row.ref.text) || '')))
+      return notAvail('العنصر ' + num + ' مش سطر رقم تذكرة (FA أو FH).');
+    number = trdcDocOf(row.ref.text);
+  } else if (/^TK\d{3}-?\d{10}$/.test(raw)){
+    number = raw.slice(2);
+  } else if (/^\d{4,8}$/.test(raw)){
+    const line = (P.tjq || []).find(l => new RegExp('^' + raw + '\\b').test(String(l)));
+    if (!line) return notAvail('مفيش سطر بالرقم ' + raw + ' في تقرير المبيعات (TJQ).');
+    number = trdcDocOf(line);
+  } else return bad('INVALID FORMAT', 'صيغ TRDC: TRDC/L<رقم سطر FA> · TRDC/TK<رقم التذكرة> · TRDC<رقم التسلسل من التقرير>.');
+  if (!number) return notAvail('مفيش رقم مستند على العنصر ده.');
+
+  /* EMD: لو الرقم لسطر TSM صادر، بنلغيه هو كمان */
+  const tsm = (P.tsms || []).find(t => t.emd && String(t.emd).replace(/-/g, '') === String(number).replace(/-/g, ''));
+  if (tsm){
+    if (tsm.voided) return notAvail('الـEMD ' + tsm.emd + ' ملغي بالفعل.');
+    tsm.voided = true;
+    ev('TRDC', { emd: tsm.emd });
+    return ok('OK - DOCUMENT(S) CANCELLED',
+      'الـEMD ' + tsm.emd + ' اتلغى في نفس يوم إصداره. الخدمة نفسها لسه على الحجز (SSR) — لو مش محتاجها الغيها بـ XE.');
+  }
+
+  const hit = exactElectronicTicket(number);
+  const tk = (hit && hit.tk) || ticketOf(P, number);
+  if (!tk) return notAvail('الرقم ' + number + ' مش تذكرة إلكترونية صادرة في المحاكي.');
+  if (tk.voided) return notAvail('التذكرة ' + tk.num + ' ملغية بالفعل.');
+  /* كوبون حالته R = استرداد اتعمل في نفس اليوم: TRDC هو اللي بيلغيه */
+  const refunded = tk.refunded || (Array.isArray(tk.coupons) && tk.coupons.length && tk.coupons.every(c => c.status === 'R'));
+  if (refunded){
+    (tk.coupons || []).forEach(c => { c.status = 'O'; });
+    tk.refunded = false;
+    if (P.refund && String(P.refund.doc) === String(tk.num)) P.refund = null;
+    if (P.fareLines) P.fareLines.forEach(l => {
+      if (String(l.text || '').indexOf(number) >= 0) l.text = String(l.text).replace('/ER', '/ET');
+    });
+    ev('TRDC', { doc: tk.num, refund: true });
+    return ok('OK - DOCUMENT(S) CANCELLED',
+      'الاسترداد اللي اتعمل على التذكرة ' + tk.num + ' في نفس اليوم اتلغى: الكوبونات رجعت O وخط FA رجع ET. ' +
+      'بعد نهاية يوم البيع مينفعش يتلغي — تراجع HEETTyy مع شركة الطيران.');
+  }
+
+  tk.voided = true;
+  (tk.coupons || []).forEach(c => { c.status = 'V'; });
+  if (P.fareLines) P.fareLines.forEach(l => {
+    if (String(l.text || '').indexOf(number) >= 0) l.text = String(l.text).replace('/ET', '/VT');
+  });
+  P.voided = { at: simNow(), doc: tk.num };
+  ev('TRDC', { doc: tk.num });
+  return ok('OK - DOCUMENT(S) CANCELLED',
+    'التذكرة ' + tk.num + ' اتلغت (void) في نفس يوم الإصدار: كل الكوبونات بقت V، ورقمها بيتشال من المبيعات. ' +
+    'الـvoid بيشتغل على المستند المسجل اللي لسه ما اتأكدش بس — بعد نهاية يوم البيع (أو بعد استرداد) المشوار بيبقى استرداد أو إعادة إصدار.');
 }
 
 function cmdTJQ(entry, P){
@@ -7501,6 +7890,8 @@ function atcEntry(entry){
   if (/^FQNATC/.test(entry)) return cmdFQNATC(entry);
   if (/^FX[FEQOI](\/|$)/.test(entry)) return cmdATCPrice(entry, P);
   if (/^TQM(\/|$)/.test(entry)) return cmdTQM(entry, P);
+  if (/^FXG(\/|$)/.test(entry)) return cmdFXG(entry, P);
+  if (/^TMI(\/|$)/.test(entry)) return cmdTMI(entry, P);
   if (/^TRFT$/.test(entry)) return cmdTRFT(entry, P);
   if (/^TRFU\//.test(entry)) return cmdTRFU(entry, P);
   if (/^TRFP$/.test(entry)) return cmdTRFP(entry, P);
@@ -7512,17 +7903,28 @@ function atcEntry(entry){
   if (/^TTP/.test(entry)){
     if (!P.ticketed) return null;                 /* الإصدار الأول: cmdTTP */
     const t = P.tst;
-    if (!t || (t.mode !== 'M' && t.mode !== 'R'))
+    const exch = !!(t && (t.mode === 'M' || t.mode === 'R') && !t.exchanged);
+    if (!exch){
+      /* لسه فيه مسافرين من غير تذاكر؟ الإصدار الجزئي بيكمّل في cmdTTP */
+      const pending = P.names.map((_, i) => i + 1).filter(i => !(P.issuedPax && P.issuedPax[i]));
+      if (pending.length) return null;
+      if (!t) return bad('NEED TST',
+        'مفيش TST على الحجز. التبادل بيمشي: FXE أو FXF للعرض بس، FXQ أو FXO لتخزين TST، وبعدها TTP.');
       return bad('INVALID - TICKET ALREADY ISSUED',
-        'التذكرة اتصدرت بالفعل. لإعادة الإصدار: عدّل السيجمنتس، سعّر بـ FXP أو ATC، حوّل الـ TST بـ TTK/EXCH، وبعدها TTP.');
-    if (ATC_SET.atr === 2 && !/TTP\/TTM/.test(entry) && !/TTM/.test(entry))
-      return bad('USE TTP/TTM - OFFICE ATR=2',
-        'إعداد المكتب ATR=2، يعني التذكرة والـ EMD بيتصدروا مع بعض: TTP/TTM. (الإعداد ده ظاهر في آخر رد FXE.)');
-    let ending = 'TTP/P1';
-    if (ATC_SET.market === 'US' && /TTP\/EXCH/.test(entry)) ending = 'TTP/EXCH/T' + (P.tsms ? P.tsms.length : 1) + '/RT';
-    else if (/TTP\/TTM/.test(entry)) ending = 'TTP/TTM';
-    else if (/TTP\/EXCH/.test(entry)) ending = 'TTP/EXCH';
-    return issueExchange(P, ending);
+        'التذكرة اتصدرت بالفعل. لإعادة الإصدار: عدّل السيجمنتس، سعّر بـ FXQ أو FXO، وبعدها TTP.');
+    }
+    /* TTP هو اللي بينهي التبادل. TTM بيصدر EMD، وTTP/TTM الاتنين مع بعض.
+       TTP/EXCH وTTM/EXCH لسوق أمريكا بس، فمش بنستخدمهم كطريق افتراضي. */
+    const withEmd = /\/TTM/.test(entry) || /\/RT/.test(entry);
+    let ending = withEmd ? 'TTP/TTM' : 'TTP';
+    if (!withEmd && ATC_SET.market === 'US' && /\/EXCH/.test(entry)) ending = 'TTP/EXCH';
+    const res = issueExchange(P, ending);
+    if (res.cls === 'err') return res;
+    if (withEmd){
+      const emd = (typeof cmdTTM === 'function') ? cmdTTM('TTM', P) : null;
+      if (emd && emd.cls !== 'err' && emd.out) res.out = res.out + '\n\n' + emd.out;
+    }
+    return res;
   }
   return null;
 }
@@ -7611,7 +8013,7 @@ function cmdSR(entry, P){
   if (SSR_MEALS.includes(code)){
     if (!P.segments.length) return bad('NO AIR SEGMENTS');
     const selection=segRows.length ? segRows.map(e=>e.ref) : P.segments;
-    if (selection.some(s=>!['HK','KK','RR'].includes(s.status))) return bad('MEAL NOT PERMITTED - SEGMENT NOT CONFIRMED');
+    if (selection.some(s=>!['HK','KK','RR','DK'].includes(s.status))) return bad('MEAL NOT PERMITTED - SEGMENT NOT CONFIRMED');
     const overlaps=(x,y)=>!x.length || !y.length || x.some(i=>y.includes(i));
     const duplicates=P.ssrs.some(el=>{
       const code=/^SSR ([A-Z]{4}) /.exec(el.text || '');
@@ -7646,9 +8048,14 @@ function cmdSR(entry, P){
 
 /* OS<airline> <text> — معلومات بس، الشركة مش بترد */
 function cmdOS(entry){
+  const P = activePnr();
+  if (!P) return noPnr();
   const m = /^OS\s*([A-Z0-9]{2})\s+(.+)$/.exec(entry);
   if (!m) return bad('INVALID FORMAT', 'OS<شركة> <النص> — مثال: OS MS PAX IS VIP');
-  return ok('OS ' + m[1] + ' ' + m[2], 'الـ OSI معلومة للشركة، مش طلب خدمة، ومابيتردش عليها. لو محتاج رد الشركة استخدم SSR.');
+  const text = 'OSI ' + m[1] + ' ' + m[2].trim();
+  if (!P.ssrs.some(row => row.text === text)) P.ssrs.push({ text });
+  ev('OS', { al: m[1] });
+  return ok(P.display(), 'الـ OSI اتسجل على الحجز كعنصر ومعلومات للشركة بس، مش طلب خدمة ومابيتردش عليه. لو محتاج رد الشركة استخدم SSR.');
 }
 
 /* ---------- قائمة المساعدة ---------- */
@@ -7680,7 +8087,7 @@ function ssrEntry(entry){
 /* Training-only APIS and IATA contact fields; never sends data off the page. */
 function trainingContactSsr(entry,p){
   if (!/^SR\s*(?:CTC[MER]|DOC[SOA])/.test(entry)) return null;
-  const m=/^SR\s*(CTCM|CTCE|CTCR|DOCS|DOCO|DOCA)\s*(?:([A-Z0-9]{2})\s*(HK1|NN1)\s*)?-\s*(.+)$/.exec(entry);
+  const m=/^SR\s*(CTCM|CTCE|CTCR|DOCS|DOCO|DOCA)\s*(?:([A-Z0-9]{2})\s*(HK1|NN1)\s*)?-?\s*(.+)$/.exec(entry);
   if (!m) return bad('INVALID FORMAT','Enter the SSR code and a hyphen before its value.');
   if (!p || !p.names.length) return noPnr();
   let body=m[4].trim();
@@ -7717,7 +8124,7 @@ function trainingContactSsr(entry,p){
   } else {
     if (!p.segments.length) return bad('NO AIR SEGMENTS');
     if (p.names.length>1 && !pax) return bad('PASSENGER ASSOCIATION REQUIRED FOR ');
-    const f=body.split('-').map(a=>a.trim());
+    const f=body.split(body.indexOf('/')>=0 ? '/' : '-').map(a=>a.trim());
     const country=x=>/^[A-Z]{2,3}$/.test(x);
     const date=x=>{const d=/^(\d{2})([A-Z]{3})(\d{2})$/.exec(x);if(!d||!MONTHS.includes(d[2]))return false;const mon=MONTHS.indexOf(d[2]);return new Date(Date.UTC(2000+Number(d[3]),mon,Number(d[1]))).getUTCMonth()===mon;};
     const letters=x=>/^[A-Z][A-Z ']*$/.test(x);
@@ -7787,7 +8194,7 @@ function practiceSeatEntry(entry,p){
   const rows=seatRowsInPnr(p);
   const last=Sim.lastSeatMap;
   const targets=m[4] ? rows.filter(x=>x.num===Number(m[4])) : last?.pnr===p && rows.some(x=>x.ref===last.seg) ? rows.filter(x=>x.ref===last.seg) : rows;
-  if (!targets.length || targets.some(x=>!['HK','KK','RR'].includes(x.ref.status))) return bad('CHECK SEGMENT ENTRY');
+  if (!targets.length || targets.some(x=>!['HK','KK','RR','DK'].includes(x.ref.status))) return bad('CHECK SEGMENT ENTRY');
   const requested=m[2];
   const assigned=/^(\d{1,3})([A-F]+)$/.exec(requested);
   const names=m[3] ? m[3].split(',').map(Number) : p.names.map((_,i)=>i+1).filter(i=>p.names[i-1].ptc!=='INF');
@@ -7804,7 +8211,13 @@ function practiceSeatEntry(entry,p){
       if (p.ssrs.some(el=>el.practiceSeat && el.practiceSeat.key===key && el.practiceSeat.person===person)) return bad('SEAT NOT AVAILABLE');
       const status=m[1] || !seat ? 'NN' : 'HK';
       const label=seat || TRAINING_SEAT_PREFS[requested];
-      requests.push({text:`SSR RQST ${row.ref.al} ${status}1 ${row.ref.org}${row.ref.dst}/${label}/S${row.num}/P${person}`,practiceSeat:{key,seat,person}});
+      /* كرسي برقمه ومؤكد = خدمة مدفوعة: الـSSR بيطلع بعلامة / في الأول وSEE RTSTR،
+         وبعدها FXG بيسعّره ويعمل TSM. الطلب من غير رقم (نافذة/ممر) مش مدفوع. */
+      const chargeable=!!seat && status==='HK';
+      const text=chargeable
+        ? `/SSR RQST ${row.ref.al} ${status}1 ${row.ref.org}${row.ref.dst}/${seat}N,P${person}/S${row.num}   SEE RTSTR`
+        : `SSR RQST ${row.ref.al} ${status}1 ${row.ref.org}${row.ref.dst}/${label}/S${row.num}/P${person}`;
+      requests.push({text,practiceSeat:{key,seat,person,segNum:row.num},chargeable});
     }
   }
   p.ssrs.push(...requests);
@@ -7903,23 +8316,39 @@ function tsmBlock(P, t){
   const pax = (P.names[0] ? P.names[0].last + '/' + P.names[0].first + (P.names[0].title ? ' ' + P.names[0].title : '') : 'PAX');
   L.push('TSM    ' + t.n + '  TYPE P     ' + (t.al || 'MS') + '/XXXXXXXX ' + AGENT_SIGN + '/' + ddmmm(simNow()) + '       EMD-A CARR ' + (t.al || 'MS'));
   L.push('  1.' + pax);
-  L.push('RFIC-C/U   ' + (t.rfic ? 'BAGGAGE' : 'SERVICE'));
+  const grp = t.rficGroup || 'C';
+  L.push('RFIC-' + grp + '/U   ' + (grp === 'A' ? 'SEAT' : (t.rfic ? 'BAGGAGE' : 'SERVICE')));
   L.push('    1. ' + (t.rfic ? 'RFISC-' + t.rfic : 'RFISC-') + ' ' + (t.desc || t.code));
   L.push('       OPERATING CC-' + (t.al || 'MS') + (t.org ? '   ORIGIN-' + t.org + ' DEST-' + t.dst : ''));
-  if (t.rfic) L.push('       ' + (t.desc || 'EXCESS BAGGAGE') + '-' + (t.weight || 10) + ' KG RATE PER UNIT ' + money(t.cur, t.rate || 0));
+  if (t.rfic && grp !== 'A') L.push('       ' + (t.desc || 'EXCESS BAGGAGE') + '-' + (t.weight || 10) + ' KG RATE PER UNIT ' + money(t.cur, t.rate || 0));
   L.push('       NON INTERLINEABLE');
   L.push('');
   L.push('FARE    F  ' + money(t.cur, t.amount));
   L.push('TOTAL      ' + money(t.cur, t.amount));
   L.push('FP  ' + (t.fop || 'NONREF'));
+  L.push('EMD STATUS  ' + (t.emd ? 'ISSUED EMD ' + t.emd : 'OPEN'));
   return L.join('\n');
 }
 
 /* TMI — تعديل الـ TSM */
+function tsmSelect(list){
+  const out = [];
+  String(list).split(',').forEach(part => {
+    const r = /^(\d+)(?:-(\d+))?$/.exec(part.trim());
+    if (!r) return;
+    const a = Number(r[1]), b = Number(r[2] || r[1]);
+    for (let i = a; i <= b; i++) out.push(i);
+  });
+  return out;
+}
 function cmdTMI(entry, P){
   if (!P.tsms || !P.tsms.length) return bad('NO TSM', 'مفيش TSM. اعمل FWK من الكتالوج أو TMC لبناء TSM يدوي.');
-  const t = P.tsms[P.tsms.length - 1];
-  const body = entry.replace(/^TMI\//, '');
+  /* TMI/M3-5/FP-CASH بيعدّل أكتر من TSM مرة واحدة */
+  const many = /^\/M([\d,\-]+)(?=\/)/.exec(entry);
+  const targets = many ? P.tsms.filter(x => tsmSelect(many[1]).indexOf(x.n) >= 0) : [P.tsms[P.tsms.length - 1]];
+  if (!targets.length) return bad('NO TSM', 'مفيش TSM بالأرقام دي.');
+  const t = targets[0];
+  const body = entry.replace(/^TMI\/(?:M[\d,\-]+\/)?/, '');
   let m;
   if ((m = /^F([A-Z]{3})([\d.]+)$/.exec(body))){ t.cur = m[1]; t.amount = Number(m[2]); }
   else if ((m = /^KG-(\d+)\/ER-(\d+(?:\.\d+)?)$/.exec(body))){ t.weight = Number(m[1]); t.rate = Number(m[2]); t.amount = t.weight * t.rate; }
@@ -7932,23 +8361,36 @@ function cmdTMI(entry, P){
   else if ((m = /^A-(.+)$/.exec(body))){ t.airport = m[1]; }
   else return bad('INVALID FORMAT',
     'صيغ TMI: /F<CUR><amount> · /KG-<n>/ER-<rate> · /PC-<n>/ER-<rate> · /FC-<fare calc> · /FP-<fop> · /YI · /CR-<remark> · /D-<airline> · /A-<airport>');
-  return ok(tsmBlock(P, t), 'الـ TSM اتعدّل. المبلغ بيتبني من الوزن × السعر لو استخدمت KG، أو من الرقم اللي كتبته في F.');
+  /* الاختيار بأكتر من TSM: نفس التعديل بيتطبق على الباقي */
+  targets.slice(1).forEach(other => {
+    if (/^FP-/.test(body)) other.fop = t.fop;
+    else if (/^F[A-Z]{3}/.test(body)) { other.cur = t.cur; other.amount = t.amount; }
+  });
+  return ok(targets.map(x => tsmBlock(P, x)).join('\n\n'),
+    'الـ TSM اتعدّل. المبلغ بيتبنى من الوزن × السعر لو استخدمت KG، أو من الرقم اللي كتبته في F.');
 }
 
 /* إصدار التذكرة والـ EMD */
 function cmdTTM(entry, P){
   if (!P.tsms || !P.tsms.length) return bad('NO TSM', 'مفيش خدمة مسعّرة. FXK ثم FWK الأول.');
-  if (!P.ticketed){
-    if (typeof cmdTTP === 'function'){
-      const r = cmdTTP('TTP');
-      if (r && r.cls === 'err') return r;
-    }
+  /* TTP/TTM: التذكرة والـEMD مع بعض. TTM لوحده بيصدر الـEMD بس. */
+  if (/TTP/.test(entry) && !P.ticketed && typeof cmdTTP === 'function'){
+    const r = cmdTTP('TTP');
+    if (r && r.cls === 'err') return r;
   }
   const seg = P.segments[0];
   P.emds = P.emds || [];
   const L = [];
+  /* TTM/M<tsm> · TTM/P<passenger> · TTM/L<service line> */
+  const selM = /(?:^|\/)M([\d,\-]+)/.exec(entry);
+  const selP = /(?:^|\/)P([\d,\-]+)/.exec(entry);
+  const selL = /(?:^|\/)L([\d,\-]+)/.exec(entry);
+  const wanted = selM ? tsmSelect(selM[1]) : (selL ? tsmSelect(selL[1]) : null);
+  const paxWanted = selP ? tsmSelect(selP[1]) : null;
   P.tsms.forEach(t => {
     if (t.issued) return;
+    if (wanted && wanted.indexOf(t.n) < 0) return;
+    if (paxWanted && paxWanted.indexOf(Number(t.pax || 1)) < 0) return;
     const num = (seg.al === 'MS' ? '077' : (TKT_PREFIX[seg.al] || '077')) + '-' + String(Math.floor(1000000000 + Math.random() * 8999999999)).slice(0, 10);
     t.issued = true;
     t.emd = num;
@@ -7962,9 +8404,8 @@ function cmdTTM(entry, P){
       P.fareLines.push({ text: 'FE PAX BG:' + al + '/S1-' + last });
   }
   return ok((L.join('\n') || 'NO NEW EMD') + tail,
-    'الـ EMD اتصدر مع التذكرة (TTP/TTM). الـ EMD هو المستند اللي بيخص الشنطة — عليه RFISC والوزن والسعر. اعرضه بـ EWD.');
+    'الـ EMD اتصدر مع التذكرة (TTP/TTM). الـ EMD هو المستند اللي بيخص الشحنة أو الخدمة — عليه RFISC والوزن والسعر. اعرضه بـ EWD.');
 }
-
 
 /* SVC — سيجمنت خدمة يدوي (الشكل المطبوع موثّق؛ شكل الإدخال مش موثّق في السبيكة) */
 function cmdSVC(entry, P){
@@ -7988,7 +8429,7 @@ function cmdTMC(entry, P){
   if (!m) return bad('INVALID FORMAT', 'TMC/V<شركة>/L<رقم العنصر> — مثال: TMC/VMS/L7');
   const al = m[1] || (P.segments[0] ? P.segments[0].al : 'MS');
   const el = P.numbered()[Number(m[2]) - 1];
-  if (!el) return bad('INVALID ELEMENT NUMBER', 'مفيش عنصر بالرقم ده. RT يعرض أرقام العناصر.');
+  if (!el) return bad('CHECK LINE NUMBER', 'مفيش عنصر بالرقم ده. RT يعرض أرقام العناصر.');
   P.tsms = P.tsms || [];
   const t = { n: P.tsms.length + 1, type: 'P', code: 'SVC', al: al, cur: bagCur(P), amount: 0,
               desc: 'MANUAL SERVICE', rfic: null, weight: 0, rate: 0, issued: false,
@@ -8008,10 +8449,11 @@ function cmdEWD(entry, P){
     const t = e.tsm;
     L.push('EMD   ' + e.n + '  TYPE P    ' + e.num + '  EMD-A CARR ' + t.al);
     L.push('  1.' + (P.names[0] ? P.names[0].last + '/' + P.names[0].first + ' ' + (P.names[0].title || '') : 'PAX'));
-    L.push('RFIC-C/U   BAGGAGE');
+    const grpE = t.rficGroup || 'C';
+  L.push('RFIC-' + grpE + '/U   ' + (grpE === 'A' ? 'SEAT' : 'BAGGAGE'));
     L.push('   1. RFISC-' + t.rfic + ' ' + t.desc);
     L.push('      OPERATING CC-' + t.al + '   ORIGIN-' + t.org + ' DEST-' + t.dst);
-    L.push('      ' + t.desc + '-' + t.weight + ' KG RATE PER UNIT ' + money(t.cur, t.rate));
+    if (grpE !== 'A') L.push('      ' + t.desc + '-' + t.weight + ' KG RATE PER UNIT ' + money(t.cur, t.rate));
     L.push('      NON INTERLINEABLE');
     L.push('');
     L.push('FARE  F ' + money(t.cur, t.amount));
@@ -8140,7 +8582,7 @@ function splitInto(p, people){
   const passengers=copy.paxCount();
   for (const s of copy.segments) s.pax=passengers;
   for (const field of ['contacts','remarks','ssrs','extraLines','fareLines']) copy[field]=copy[field].map(associated).filter(Boolean);
-  copy.receivedFrom='';
+  if (!copy.locator) copy.receivedFrom='';
   return copy;
 }
 function splitDisplay(p,type){ return `-${type} PNR-\n`+p.display(); }
@@ -8356,7 +8798,7 @@ function trainingBestPricer(entry, p){
     bpRebook(p, pick.cls);
     if (code === 'FXZ'){
       p.bpList = null;
-      return ok(['ITINERARY REBOOKED'].concat(bpDisplay(p, pick.cls, pick.amount, pick.currency,
+      return ok(['ITINERARY REBOOKED'].concat(bpDisplay(p, pick.cls, pick.amount, out.currency,
         'LOWEST AVAILABLE FARE - NO TST CREATED')).join('\n'),
         'الرحلة اتحجزت من جديد في الكلاس ' + pick.cls + ' بدون TST. التسعير نفسه بـ FXP لما العميل يوافق.');
     }
@@ -8368,7 +8810,7 @@ function trainingBestPricer(entry, p){
   const cheapest = out.rows[out.rows.length - 1];
   if (!cheapest) return bad('NO FARE');
   if (code === 'FXL'){
-    return ok(['FXL' + options].concat(bpDisplay(p, cheapest.cls, cheapest.amount, cheapest.currency,
+    return ok(['FXL' + options].concat(bpDisplay(p, cheapest.cls, cheapest.amount, out.currency,
       'LOWEST POSSIBLE FARE - ' + cheapest.seats + ' SEAT(S) IN ' + cheapest.cls), [
       'ITINERARY NOT CHANGED - REBOOK WITH FXB OR SELECT FROM FXA'
     ]).join('\n'),
@@ -8376,7 +8818,7 @@ function trainingBestPricer(entry, p){
   }
   bpRebook(p, cheapest.cls);
   if (code === 'FXR'){
-    return ok(['ITINERARY REBOOKED'].concat(bpDisplay(p, cheapest.cls, cheapest.amount, cheapest.currency,
+    return ok(['ITINERARY REBOOKED'].concat(bpDisplay(p, cheapest.cls, cheapest.amount, out.currency,
       'LOWEST AVAILABLE FARE - NO TST CREATED')).join('\n'),
       'FXR بيحجز أرخص كلاس متاح بدون TST. الأرقام دي نفس اللي هتطلع في التسعير.');
   }
@@ -8623,7 +9065,8 @@ function rulesEntry(entry, P){
    ------------------------------------------------------------------ */
 
 function strictOn(){
-  if (typeof Sim.strict === 'undefined') Sim.strict = true;
+  /* الوضع الصارم اختياري (SIMSTRICTON) — الرسائل اللي بيعرضها مش كلها رسائل أماديوس رسمية */
+  if (typeof Sim.strict === 'undefined') Sim.strict = false;
   return Sim.strict;
 }
 
@@ -8640,7 +9083,7 @@ function pnrChecklist(P){
 
   const hasFP = (P.fareLines || []).some(l => /^FP /.test(l.text)) || !!P.fopLine || !!(P.tst && P.tst.exchFop);
   if (!hasFP)
-    items.push('NO VALID PAYMENT METHOD - ADD FP (FPO/CASH OR FPO/CARD)');
+    items.push('NO FORM OF PAYMENT - ADD FP');
 
   P.segments.forEach((s, i) => {
     const hk = s.pax || 1;
@@ -8711,12 +9154,28 @@ let bMode = 'terminal';           // 'terminal' | 'calc'
 let displayType = 'ready';        // drives the smart-key rows
 
 /* ---------------- areas ---------------- */
+
+/* مساحات العمل: الشاشة كلها مساحة واحدة، والبانة مجرد عرض */
+const WORK_AREAS = { A: null, B: null };
+function sharedArea(id){
+  if (!WORK_AREAS[id]) WORK_AREAS[id] = new Session();
+  return WORK_AREAS[id];
+}
+function bindPaneToArea(key, id){
+  const a = AREAS[key];
+  if (!a) return null;
+  a.areaId = id;
+  a.session = sharedArea(id);
+  return a.session;
+}
+
 function initArea(key){
   const pane = document.getElementById('pane-' + key);
   const screen = document.getElementById('screen-' + key);
   const input = document.getElementById('cmd-' + key);
   const pline = screen.querySelector('.pline');
-  const area = { key, pane, screen, pline, input, session: new Session(), history: [], histIdx: 0, booted: false };
+  /* كل البانات بتشوف نفس مساحة العمل؛ مساحة تانية بتبقى موجودة بعد JXB بس */
+  const area = { key, pane, screen, pline, input, session: sharedArea('A'), areaId: 'A', history: [], histIdx: 0, booted: false };
   AREAS[key] = area;
   area.cursor=document.createElement('span');
   area.cursor.className='command-block';
@@ -8772,12 +9231,32 @@ function areaBoot(key){
   /* شاشته مابتبدأش بـ READY — البانة بتفتح فاضية */
 }
 
-/* مجموعة أيقونات البانة بتتنقل للبانة النشطة عشان تبقى جوه السودا زي صورته */
+/* كل بانة ليها مجموعتها: أيقونات خضرا + مربع الجلسة + سهم السكرول، جوه البانة نفسها */
+function buildPaneIcons(pane){
+  if (!pane || pane.querySelector('.ph-icons')) return;
+  const box = document.createElement('span');
+  box.className = 'ph-icons';
+  box.innerHTML =
+    '<button class="gico" type="button" title="Refresh"><svg viewBox="0 0 16 16" aria-hidden="true">' +
+      '<path d="M12.9 6.2A5 5 0 1 0 13 9.6" fill="none"/><path d="M13.2 2.9v3.4h-3.4" fill="none"/></svg></button>' +
+    '<button class="gico" data-lay="2h" type="button" title="Split top/bottom"><svg viewBox="0 0 16 16" aria-hidden="true">' +
+      '<rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="1.8" y1="8" x2="14.2" y2="8"/></svg></button>' +
+    '<button class="gico" data-lay="2v" type="button" title="Split side by side"><svg viewBox="0 0 16 16" aria-hidden="true">' +
+      '<rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/></svg></button>' +
+    '<button class="gico" data-lay="4" type="button" title="Four panes"><svg viewBox="0 0 16 16" aria-hidden="true">' +
+      '<rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/>' +
+      '<line x1="1.8" y1="8" x2="14.2" y2="8"/></svg></button>' +
+    '<span class="gsess" title="Session">4505</span><span class="gscroll" title="Scroll">&#9650;</span>';
+  box.querySelectorAll('[data-lay]').forEach(b => b.addEventListener('click', () => {
+    setLayout(layout === b.dataset.lay ? '1' : b.dataset.lay);
+  }));
+  const up = box.querySelector('.gscroll');
+  if (up) up.addEventListener('click', () => { pane.querySelector('.screen').scrollTop = 0; });
+  pane.appendChild(box);
+}
+
 function placePaneIcons(){
-  const box = document.querySelector('.ph-icons');
-  const a = AREAS[activeArea];
-  if (!box || !a || !a.pane) return;
-  if (box.parentElement !== a.pane) a.pane.appendChild(box);
+  ['A','B','C','D'].forEach(k => { const a = AREAS[k]; if (a && a.pane) buildPaneIcons(a.pane); });
 }
 
 function setActive(key){
