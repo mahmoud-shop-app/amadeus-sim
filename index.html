@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 83 -->
+<!-- AMADEUS-SIM BUILD 84 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -3067,7 +3067,8 @@ class PNR {
         let s = numCol(el.num) + '.' + n.last.toUpperCase() + '/' + n.first.toUpperCase();
         if (n.title) s += ' ' + n.title;
         if (n.ptc === 'CHD') s += n.dob ? '(CHD/' + n.dob + ')' : '(CHD)';
-        if (n.inf) s += '(INF/' + n.inf + ')';
+        if (n.ptc === 'INF') s += n.dob ? '(INF/' + n.dob + ')' : '(INF)';
+        else if (n.inf) s += '(INF/' + n.inf + ')';
         L.push(s);
       } else if (el.kind === 'seg'){
         L.push(this.segmentLine(el.ref, el.num));
@@ -5539,7 +5540,8 @@ function endTransaction(entry, redisplay){
     if (el.kind==='tk') return [{kind:'ticketing',label:'TK'+el.ref.type+(el.ref.date||'')}];
     return [];
   });
-  const changes = entry.endsWith('K') ? acceptPnrAdvice(Sim.pnr) : [];
+  /* ERK بيقبل ردود الشركة وبيشيل السيجمنتس غير المؤكدة — بس مش على حجز مصدر */
+  const changes = (entry.endsWith('K') && !Sim.pnr.ticketed) ? acceptPnrAdvice(Sim.pnr) : [];
   /* نهاية الترانزاكشن بتحوّل حالات الشاشة لحالات الحجز: DK→HK، DW→HL، DN→HN */
   const afterEnd = { DK:'HK', DW:'HL', DN:'HN' };
   for (const seg of Sim.pnr.segments) if (afterEnd[seg.status]) seg.status = afterEnd[seg.status];
@@ -5782,6 +5784,61 @@ function lastTktDate(){
   return ddmmm(t) + String(t.getFullYear()).slice(2) + '/23:59';
 }
 
+/* أجرة الرحلة كلها. كل زوج (A-B ثم B-A) بيتسعّر ذهاب وعودة من جدول الأسعار،
+   وأي سيجمنت لوحده بيتسعّر نص أجرة الزوج (اتجاه واحد). الناتج أجرة واحدة للرحلة
+   كلها + سطر البناء (NUC) اللي بيطلع تحت الـTST، عشان كل سيجمنت يوصل للحساب. */
+function fxAmount(v, from, to){
+  if (!from || !to || from === to) return v;
+  const a = RATES[from], b = RATES[to];
+  if (!a || !b) return v;
+  return Math.round(v / a.r * b.r * 100) / 100;
+}
+function itineraryFare(segments){
+  const comps = [];
+  for (let i = 0; i < segments.length; ){
+    const a = segments[i], b = segments[i + 1];
+    const f = fareFor(a.org, a.dst, a.cls);
+    if (b && b.org === a.dst && b.dst === a.org){
+      if (f) comps.push({ legs: [a, b], fare: f, oneWay: false });
+      i += 2;
+    } else {
+      if (f) comps.push({ legs: [a], fare: f, oneWay: true });
+      i += 1;
+    }
+  }
+  if (!comps.length) return null;
+  const cur = comps[0].fare.currency;
+  const taxMap = [];
+  comps.forEach(c => {
+    const conv = v => fxAmount(v, c.fare.currency, cur);
+    const amount = comps.length === 1 ? conv(c.fare.base) : (c.oneWay ? conv(c.fare.base) / 2 : conv(c.fare.base));
+    c.amount = Math.round(amount * 100) / 100;
+    c.legAmount = Math.round((c.amount / c.legs.length) * 100) / 100;
+    c.fare.taxes.forEach(t => {
+      const amt = Math.round(conv(t.amount) * (comps.length > 1 && c.oneWay ? 0.5 : 1) * 100) / 100;
+      const hit = taxMap.find(x => x.code === t.code);
+      if (hit) hit.amount += amt; else taxMap.push({ code: t.code, amount: amt });
+    });
+  });
+  const base = Math.round(comps.reduce((a, c) => a + c.amount, 0) * 100) / 100;
+  const taxes = taxMap.map(t => ({ code: t.code, amount: Math.round(t.amount * 100) / 100 }));
+  const taxTotal = Math.round(taxes.reduce((a, t) => a + t.amount, 0) * 100) / 100;
+  let cons = '';
+  comps.forEach((c, ci) => {
+    c.legs.forEach((leg, li) => {
+      if (ci === 0 && li === 0) cons += leg.org + ' ' + leg.al + ' ' + leg.dst + (comps.length === 1 ? ' ' : '') + c.legAmount.toFixed(2) + ' ';
+      else cons += leg.al + ' ' + leg.dst + c.legAmount.toFixed(2) + ' ';
+    });
+  });
+  const construction = cons.trim() + 'NUC' + base.toFixed(2) + 'END ROE1.00';
+  const last = comps[comps.length - 1].legs.slice(-1)[0];
+  const fare = Object.assign({}, comps[0].fare, {
+    base, taxes, taxTotal, total: Math.round((base + taxTotal) * 100) / 100,
+    currency: cur, org: comps[0].legs[0].org, dst: last.dst
+  });
+  return { fare, construction, components: comps };
+}
+
 /* ---------------- FXP / FXX : التسعير ---------------- */
 function pricePnr(entry, withTst){
   if (!Sim.pnr) return noPnr();
@@ -5791,7 +5848,8 @@ function pricePnr(entry, withTst){
   /* FXP بيعيد التسعير ويستبدل الـTST — مش بيرفض */
 
   const s = Sim.pnr.segments[0];
-  const fare = fareFor(s.org, s.dst, s.cls);
+  const itf = itineraryFare(Sim.pnr.segments);
+  const fare = itf ? itf.fare : null;
   if (!fare) return bad('NO FARE', 'مفيش سعر مسجّل للمسار ده في المحاكي.');
   /* السعر بيتحسب لكل مسافر بنوعه: ADT كامل، CHD بنسبة الطفل، INF بنسبة الرضيع */
   const names = (Sim.pnr.names.length ? Sim.pnr.names : [{ last:'TEST', first:'PAX', title:'MR', ptc:'ADT' }]);
@@ -5825,11 +5883,7 @@ function pricePnr(entry, withTst){
   L.push('');
   const dstr = ddmmm(simNow()) + String(simNow().getFullYear()).slice(2);
   const rt = Sim.pnr.segments.length > 1;
-  const half = (tstFare.base / 2).toFixed(2);
-  const cons = rt
-    ? s.org + ' ' + s.al + ' ' + s.dst + half + ' ' + Sim.pnr.segments[1].al + ' ' + Sim.pnr.segments[1].dst + half
-    : s.org + ' ' + s.al + ' ' + s.dst + ' ' + tstFare.base.toFixed(2);
-  L.push(cur + ' ' + tstFare.base.toFixed(2).padStart(9) + '      ' + dstr + cons + 'NUC' + tstFare.base.toFixed(2) + 'END ROE1.00');
+  L.push(cur + ' ' + tstFare.base.toFixed(2).padStart(9) + '      ' + dstr + itf.construction);
   const taxLine = fare.taxes.map(t => cur + ' ' + t.amount.toFixed(2).padStart(8) + '-' + t.code).join('   ');
   L.push(cur + ' ' + fare.taxTotal.toFixed(2).padStart(9) + '   XT ' + taxLine);
   /* نوع مسافر واحد = سطر واحد زي الأول. أنواع مختلفة = سطر لكل نوع وبعده الإجمالي */
@@ -5866,7 +5920,7 @@ function pricePnr(entry, withTst){
     number: 'TST00001', created: ddmmm(simNow()), pricingEntry: withTst ? 'FXP' : 'FXX',
     lastTkt: lastTktDate(), od: s.org + Sim.pnr.segments[Sim.pnr.segments.length-1].dst,
     fare: tstFare, pax, total, currency: cur, segments: Sim.pnr.segments.slice(),
-    ptcs: ptcGroups.map(g => g.ptc), amounts, ptc: ptcOne
+    ptcs: ptcGroups.map(g => g.ptc), amounts, ptc: ptcOne, construction: itf.construction
   };
   if (withTst){
     Sim.pnr.tst = tst;
@@ -6112,12 +6166,15 @@ function cmdTQT(entry){
   });
   L.push('TOTAL ' + f.currency + ' ' + t.total.toFixed(2).padStart(11));
   L.push('GRAND TOTAL ' + f.currency + ' ' + t.total.toFixed(2).padStart(11));
-  const legs = t.segments;
-  const half = (f.base / Math.max(1, legs.length)).toFixed(2);
-  const cons = legs.length > 1
-    ? legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + half + ' ' + legs[1].al + ' ' + legs[1].dst + half
-    : legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + ' ' + f.base.toFixed(2);
-  L.push(cons + 'NUC' + f.base.toFixed(2) + 'END ROE1.00');
+  if (t.construction) L.push(t.construction);
+  else {
+    const legs = t.segments;
+    const half = (f.base / Math.max(1, legs.length)).toFixed(2);
+    const cons = legs.length > 1
+      ? legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + half + ' ' + legs[1].al + ' ' + legs[1].dst + half
+      : legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + ' ' + f.base.toFixed(2);
+    L.push(cons + 'NUC' + f.base.toFixed(2) + 'END ROE1.00');
+  }
   /* عناصر التذكرة اللي على الحجز بتطلع تحت الـTST زي العرض الحقيقي */
   Sim.pnr.numbered().filter(e => e.kind === 'fare' && /^(?:FE|FM|FP|FV)\s/.test(String((e.ref && e.ref.text) || '')))
     .forEach(e => L.push(String(e.num).padStart(3, ' ') + ' ' + String(e.ref.text)));
@@ -6185,7 +6242,9 @@ function cmdTTP(entry){
     'المسافر P' + already + ' عنده تذكرة بالفعل (' + P.issuedPax[already] + '). حدد مسافر تاني: TTP/P<رقمه>.');
 
   /* عدد المقاعد لازم يطابق عدد الأسماء */
-  const paxN = Math.max(1, names.length);
+  /* الرضيع مش بياخد كرسي، فمقاعد السيجمنت بتتحسب بالبالغين والأطفال بس */
+  const seated = names.filter(n => paxPtc(n) !== 'INF').length;
+  const paxN = Math.max(1, seated);
   const segPax = P.segments.length ? Number(P.segments[0].pax || 1) : paxN;
   if (segPax !== paxN) return bad('NAMES/NUMBER UNEQUAL', 'عدد المقاعد على السيجمنت ' + segPax + ' وعدد الأسماء ' + paxN + '. لازم يتساووا قبل الإصدار.');
 
@@ -6321,6 +6380,9 @@ function segByElement(P, n){
 
 function cmdStatus(entry, m){
   if (!Sim.pnr) return noPnr();
+  /* بعد الإصدار خط السفر مقفول: تغيير حالة سيجمنت بيخلي التذكرة بدون قطاعات */
+  if (Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR',
+    'حالة السيجمنت مينفعش تتغير بعد إصدار التذكرة. التغيير بعد الإصدار بيمشي على إعادة الإصدار (Amadeus Ticket Changer) أو void، مش بتغيير الحالة.');
   const n = parseInt(m[1], 10);
   const s = segByElement(Sim.pnr, n);
   if (!s) return bad('SEGMENT DOES NOT EXIST', 'مفيش سيجمنت بالرقم ده في الحجز. الأرقام هي نفس أرقام RT.');
@@ -6726,7 +6788,14 @@ function extraEntry(entry){
     if (Sim.pnr && P.names.length){
       const n = P.names[P.names.length - 1];
       if (m[4] === 'CHD'){ n.ptc = 'CHD'; n.dob = m[5]; }
-      else { n.inf = m[5]; }
+      else {
+        /* الرضيع بيبقى اسم لوحده في الحجز (اسم تاني بنفس اللقب)، مش علامة على اسم البالغ.
+           الصيغة: (INF/<اسم الرضيع>/<تاريخ الميلاد>) */
+        const dm = /^(.*?)\/(\d{2}[A-Z]{3}\d{2})$/.exec(m[5]);
+        const infFirst = dm ? dm[1] : m[5];
+        const dob = dm ? dm[2] : null;
+        P.names.push({ last: n.last, first: infFirst, title: '', ptc: 'INF', dob, inf: null });
+      }
     }
     return ok(P.display(), res.explain);
   }
