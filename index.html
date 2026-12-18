@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 75 -->
+<!-- AMADEUS-SIM BUILD 78 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -956,6 +956,16 @@ html,body{overflow-x:hidden}
 .pline .p{margin-right:5px}
 .pline .cmd{padding-left:1px}
 
+
+/* أيقونات البانة: أكبر شوية وثابتة جوه رأس البانة نفسها */
+#pagehdr{position:relative}
+#panes .pane{position:relative}
+.ph-icons{position:absolute;top:0;bottom:auto;right:8px;height:22px;z-index:7;display:inline-flex;align-items:center;gap:11px;background:transparent;border:0}
+.ph-icons .gico{background:transparent;border:0;color:#3FBF4A;padding:0 3px;display:inline-flex;align-items:center}
+.ph-icons .gico svg{width:21px;height:21px;stroke:#3FBF4A;stroke-width:1.7;fill:none}
+.ph-icons .gsess{background:#2FA83C;color:#0B120C;border:0;border-radius:2px;padding:2px 7px;font-size:12.5px}
+.ph-icons .gscroll{color:#3FBF4A;font-size:11px;padding:1px 3px;border:1px solid #3FBF4A;border-radius:2px;line-height:1.1}
+
 </style>
 </head>
 <body>
@@ -1015,13 +1025,6 @@ html,body{overflow-x:hidden}
     <span id="panetitle" class="ph-txt">Command page</span>
     <span class="grow"></span>
     <span id="processing" role="status" aria-live="polite" hidden>Processing...</span>
-    <span class="ph-icons">
-      <button class="gico" type="button" title="History"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.3 5.1A5.2 5.2 0 1 1 2.9 8.2" fill="none"/><path d="M3.3 2.1v3.2h3.2" fill="none"/><path d="M8 5.3v3.1l2.1 1.2" fill="none"/></svg></button>
-      <button class="gico" data-lay="2h" type="button" title="Split top/bottom"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="1.8" y1="8" x2="14.2" y2="8"/></svg></button>
-      <button class="gico" data-lay="2v" type="button" title="Split side by side"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/></svg></button>
-      <button class="gico" data-lay="4" type="button" title="Four panes"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/><line x1="1.8" y1="8" x2="14.2" y2="8"/></svg></button>
-      <span class="gsess" title="Session">4505</span><span class="gscroll" title="Scroll">&#9650;</span>
-    </span>
   </div>
 
   </div>
@@ -5518,7 +5521,7 @@ function endTransaction(entry, redisplay){
   Sim.pnr.locator = Sim.pnr.locator || makeLocator();
   const loc = Sim.pnr.locator;
   Sim.pnr.history.push({entry, at:simNow(), receivedFrom:Sim.pnr.receivedFrom, original, changes});
-  Sim.saved[loc] = Sim.pnr;
+  Sim.saved[loc] = clonePnr(Sim.pnr);
   const shown = Sim.pnr.display();
   Sim.lastLocator = loc;
   if (!redisplay) Sim.pnr = new PNR();
@@ -5581,10 +5584,32 @@ function cmdRT(entry){
   return bad('INVALID FORMAT', 'صيغة الاسترجاع: RT + الريسورد لوكيتر (6 حروف)، أو RT/ + اللقب.');
 }
 
+
+/* نسخة عميقة من الحجز: التواريخ بتتعاد كـDate، والبروتوتايب بيرجع PNR */
+function clonePnr(p){
+  if (!p) return p;
+  const seen = new WeakMap();
+  const walk = v => {
+    if (v instanceof Date) return new Date(v.getTime());
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object'){
+      if (seen.has(v)) return seen.get(v);
+      const o = {};
+      seen.set(v, o);
+      for (const k in v) if (Object.prototype.hasOwnProperty.call(v, k)) o[k] = walk(v[k]);
+      return o;
+    }
+    return v;
+  };
+  const c = walk(p);
+  if (typeof PNR === 'function') { try { Object.setPrototypeOf(c, PNR.prototype); } catch (e) {} }
+  return c;
+}
+
 function readSavedPnr(loc){
   const p = Sim.saved[loc];
   if (!p) return bad('NO PNR FOUND FOR ', 'No matching record locator in the simulator.');
-  Sim.pnr = p;
+  Sim.pnr = clonePnr(p);
   Sim.lastLocator = loc;
   ev('RT', {locator:loc});
   return ok(p.display());
@@ -5624,17 +5649,13 @@ function cmdRTPartial(groups){
    RTTN أرقام التذاكر · RTR ريماركس). RTTN بيعرض سطور FA/FH بس. */
 function cmdRTTN(){
   if (!Sim.pnr) return noPnr();
-  const fa = [...(Sim.pnr.fareLines || []),...(Sim.pnr.manualTickets || [])].filter(l => /^(?:FA|FH[AME]?) /.test(l.text || ''));
-  if (!fa.length) return bad('NO TICKET RECORD', 'مفيش أرقام تذاكر على الحجز ده. أرقام التذاكر بتتولد بعد TTP وتظهر في عناصر FA.');
-  /* أرقام التذاكر بس — مش الـPNR كامل */
-  const L = [];
-  fa.forEach(l => {
-    const nums = String(l.text || '').match(/\d{3}-?\d{10}/g) || [];
-    nums.forEach(n => L.push(n.replace(/-/, '-')));
-  });
-  if (!L.length) return bad('NO TICKET RECORD', 'مفيش أرقام تذاكر على الحجز ده.');
-  return ok(L.join('\n'),
-    'RTTN عرض جزئي: أرقام التذاكر بس من الحجز المفتوح (عناصر FA وFH). من نفس العيلة RTA للقطاعات و RTN للأسماء و RTF لعناصر الأجرة و RTR للريماركس، وينفع تدمجهم زي RTN,A,G.');
+  const P = Sim.pnr;
+  /* نفس ريندرر عرض الحجز، بس على عناصر FA/FH — فالترقيم ولف السطر يطلعوا زي العرض بالحرف */
+  const els = P.numbered().filter(e => /^(?:FA|FH[MAE]?)\s/.test(String((e.ref && e.ref.text) || '')));
+  if (!els.length) return bad('NO TICKET RECORD', 'مفيش أرقام تذاكر على الحجز ده. أرقام التذاكر بتتولد بعد TTP وتظهر في عناصر FA.');
+  const out = P.display({ elements: els }).split('\n').filter(l => !/^RF /.test(l)).join('\n');
+  return ok('\n' + out,
+    'RTTN بيعرض عناصر التذاكر بس (FA/FH) بأرقامها في الحجز: رقم التذكرة والمبلغ والتاريخ والمكتب، وتحته سطر القطاع ورقم الراكب.');
 }
 
 /* ---------------- RTSVC ---------------- */
@@ -5685,15 +5706,24 @@ function cmdHE(entry){
 function cmdMD(){ return ok('', 'كل الردود في المحاكي بتظهر كاملة على الشاشة، فمش محتاج تنزّل صفحة. في أماديوس الحقيقي MD بتنزّل صفحة و MU بتطلع صفحة.'); }
 function cmdIG(entry){
   if (!Sim.pnr) return noPnr();
-  const hadLocator = Sim.pnr.locator;
-  if (hadLocator && Sim.saved[hadLocator]) Sim.pnr = Sim.saved[hadLocator];
+  /* السجل المحفوظ بيفضل زي ما هو وممكن ترجعه بـRT؛ الشاشة بس هي اللي بتتفضى */
   Sim.pnr = new PNR();
   ev('IG', {});
-  return ok('IGNORED', 'IG معناها إلغاء أي تعديل من غير حفظ. أي حاجة عملتها في الشاشة من آخر حفظ اتشالت.');
+  return ok('IGNORED', 'IG معناها إلغاء أي تعديل من غير حفظ. أي حاجة عملتها في الشاشة من آخر حفظ اتشالت، والحجز المحفوظ زي ما هو — تقدر ترجعه بـRT.');
 }
 function cmdIR(){
   if (!Sim.pnr) return noPnr();
-  return ok(Sim.pnr.display(), 'IR معناها إلغاء التعديلات وإعادة عرض الحجز زي ما كان محفوظ.');
+  const loc = Sim.pnr.locator;
+  if (loc && Sim.saved[loc]){
+    /* نرجع نسخة جديدة من المحفوظ، عشان أي تعديل بعد كده ما يلمسش السجل */
+    Sim.pnr = clonePnr(Sim.saved[loc]);
+    Sim.lastLocator = loc;
+    ev('IR', { locator: loc });
+    return ok(Sim.pnr.display(), 'IR رجّعت الحجز لآخر نسخة محفوظة: كل تعديل عملته بعد آخر ER اتشال، والسجل نفسه ما اتغيرش.');
+  }
+  Sim.pnr = new PNR();
+  ev('IR', {});
+  return ok('IGNORED', 'مفيش نسخة محفوظة للحجز اللي في الشاشة، فكل التعديلات اتشالت والشاشة اتنضفت. لو الحجز محفوظ، اكتب RT واللوكيتر.');
 }
 
 </script>
@@ -6032,24 +6062,44 @@ function cmdTTP(entry){
   if (!Sim.pnr.tst) return bad('NEED TST', 'مفيش TST على الحجز. لازم تسعّر بـ FXP الأول، وبعدها تصدر بـ TTP.');
   if (!Sim.pnr.ticketing) return bad('NEED TICKETING ARRANGEMENT', 'مفيش ترتيب تذاكر على الحجز. ضيف TKOK أو TKTL قبل الإصدار.');
   if (Sim.pnr.ticketed) return bad('INVALID - TICKET ALREADY ISSUED', 'التذكرة اتصدرت بالفعل على الحجز ده. لو محتاج إعادة إصدار، ده مسار تاني (Reissue) مش موجود في النسخة دي.');
+  /* مفيش تذكرة على سيجمنت مش مؤكد: لازم الشركة ترجّع KK أو تقبل KL بـERK قبل الإصدار */
+  const notHk = Sim.pnr.segments.find(sg => String(sg.status || 'HK').toUpperCase() !== 'HK');
+  if (notHk) return bad('VERIFY ITINERARY', 'السيجمنت ' + notHk.org + notHk.dst + ' حالته ' + (notHk.status || 'HK') +
+    ' مش HK. الشركة لازم تأكد الكرسي (KK) الأول — أو تقبل KL وتأكدها بـERK — وبعدها بس ينفع تصدر التذكرة.');
 
   const t = Sim.pnr.tst;
   const s = Sim.pnr.segments[0];
   const prefix = TKT_PREFIX[s.al] || '000';
-  const serial = String(Math.floor(1000000000 + Math.random() * 8999999999)).slice(0, 10);
-  const tkt = prefix + '-' + serial;
-  Sim.pnr.ticketNumbers.push(tkt);
+  const now = simNow();
+  const dateTok = ddmmm(now) + String(now.getFullYear()).slice(2);
+  /* في أماديوس كل راكب بياخد تذكرة لوحده: FA PAX للبالغ و FA INF للطفل الرضيع */
+  const names = Sim.pnr.names.length ? Sim.pnr.names : [{ last:'TEST', first:'PAX', title:'MR' }];
+  const segNums = Sim.pnr.numbered().filter(e => e.kind === 'seg').map(e => e.num);
+  const sRef = segNums.length ? segNums[segNums.length - 1] : 1;
+  const tickets = [];
+  names.forEach((n, i) => {
+    const isInf = !!(n.inf || /INF/i.test(String(n.title || '')) || String(n.ptc || '') === 'INF');
+    const serial = String(Math.floor(1000000000 + Math.random() * 8999999999)).slice(0, 10);
+    const tkt = prefix + '-' + serial;
+    tickets.push({ tkt, isInf, pax: i + 1 });
+    Sim.pnr.ticketNumbers.push(tkt);
+  });
   Sim.pnr.ticketed = true;
-  Sim.pnr.ticketing = { type:'OK', date: ddmmm(simNow()) };
-  Sim.pnr.fareLines = [
-    { text: 'FA PAX ' + tkt + '/ET' + s.al + '/' + t.currency + t.total.toFixed(2) + '/' +
-        ddmmm(simNow()) + String(simNow().getFullYear()).slice(2) + '/' + OFFICE + '/XXXXXXXX' },
+  Sim.pnr.ticketing = { type:'OK', date: ddmmm(now) };
+  const faLines = tickets.map(tk => {
+    const per = (t.fare && t.fare.total) ? t.fare.total : (t.total / Math.max(1, names.length));
+    const amount = (tk.isInf ? Math.round(per * 0.33) : per).toFixed(2);
+    return { text: 'FA ' + (tk.isInf ? 'INF' : 'PAX') + ' ' + tk.tkt + '/ETMS/' + t.currency + amount + '/' +
+      dateTok + '/' + OFFICE + '/71212' + '\n    ' + '960/S' + sRef + '/P' + tk.pax };
+  });
+  Sim.pnr.fareLines = faLines.concat([
     { text: 'FB PAX 0000000000 TTP/RT OK ETICKET' },
     { text: 'FE PAX ' + (t.fare.refundable ? 'REFUNDABLE ' : 'NONREFUNDABLE ') + 'RESTRICTIONS APPLY -BG:' + s.al },
     { text: 'FM PAX *C*0.00' },
     { text: 'FP ' + (Sim.pnr.fopLine || 'CASH') },
     { text: 'FV PAX ' + s.al }
-  ];
+  ]);
+  const tkt = tickets[0] ? tickets[0].tkt : '';
   ev('TTP', { ticket: tkt, al: s.al, total: t.total, currency: t.currency });
   return good(Sim.pnr.display(),
     'التذكرة اتصدرت برقم ' + tkt + '. لاحظ خط FA — ده رقم التذكرة الإلكترونية، و FB بيقول إنها اتصدرت بأمر TTP. من اللحظة دي الاسم مينفعش يتغير، و FA مينفعش يتلغي.');
@@ -6779,12 +6829,13 @@ function paxLabelOf(P){
 }
 
 /* ---------- التذكرة الإلكترونية ---------- */
-function ticketOf(P){
+function ticketOf(P, onlyNum){
   if (!P) return null;
-  if (P.eticket) return P.eticket;
+  if (!onlyNum && P.eticket) return P.eticket;
   if (!P.ticketNumbers || !P.ticketNumbers.length || !P.tst) return null;
   const t = P.tst, f = t.fare;
-  const num = P.ticketNumbers[P.ticketNumbers.length - 1];
+  const num = onlyNum || P.ticketNumbers[P.ticketNumbers.length - 1];
+  if (onlyNum && !P.ticketNumbers.some(x => String(x).replace(/-/g,'') === String(onlyNum).replace(/-/g,''))) return null;
   P.eticket = {
     num: num, airline: num.slice(0, 3),
     coupons: P.segments.map((s, i) => {
@@ -6800,7 +6851,9 @@ function ticketOf(P){
     fe: f.refundable ? 'REFUNDABLE' : 'NONREFUNDABLE',
     sac: String(num).replace(/\D/g, '').slice(-5)
   };
-  return P.eticket;
+  const built = P.eticket;
+  if (onlyNum){ P.eticket = built; return Object.assign({}, built); }
+  return built;
 }
 
 function couponLine(c){
@@ -6893,8 +6946,10 @@ function cmdTWD(entry, P){
     const number=/^(?:FA|FHE)\s+(?:(?:PAX|INF)\s+)?(\d{3}-?\d{10})(?!\d)/.exec(row?.ref?.text || '');
     if (!number || row.kind!=='fare') return missing();
     selected=exactElectronicTicket(number[1]);
+    if (!selected){ const tk=ticketOf(P, number[1]); if (tk) selected={tk,loc:P.locator}; }
   } else if (/^TKT\d{3}-?\d{10}$/.test(arg)){
     selected=exactElectronicTicket(arg.slice(3));
+    if (!selected){ const tk=ticketOf(P, arg.slice(3)); if (tk) selected={tk,loc:P.locator}; }
   } else if (!arg){
     const tk=ticketOf(P);
     if (tk) selected={tk,loc:P.locator};
@@ -8754,12 +8809,32 @@ function areaBoot(key){
   /* شاشته مابتبدأش بـ READY — البانة بتفتح فاضية */
 }
 
-/* مجموعة أيقونات البانة بتتنقل للبانة النشطة عشان تبقى جوه السودا زي صورته */
+/* كل بانة ليها مجموعتها: أيقونات خضرا + مربع الجلسة + سهم السكرول، جوه البانة نفسها */
+function buildPaneIcons(pane){
+  if (!pane || pane.querySelector('.ph-icons')) return;
+  const box = document.createElement('span');
+  box.className = 'ph-icons';
+  box.innerHTML =
+    '<button class="gico" type="button" title="Refresh"><svg viewBox="0 0 16 16" aria-hidden="true">' +
+      '<path d="M12.9 6.2A5 5 0 1 0 13 9.6" fill="none"/><path d="M13.2 2.9v3.4h-3.4" fill="none"/></svg></button>' +
+    '<button class="gico" data-lay="2h" type="button" title="Split top/bottom"><svg viewBox="0 0 16 16" aria-hidden="true">' +
+      '<rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="1.8" y1="8" x2="14.2" y2="8"/></svg></button>' +
+    '<button class="gico" data-lay="2v" type="button" title="Split side by side"><svg viewBox="0 0 16 16" aria-hidden="true">' +
+      '<rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/></svg></button>' +
+    '<button class="gico" data-lay="4" type="button" title="Four panes"><svg viewBox="0 0 16 16" aria-hidden="true">' +
+      '<rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/>' +
+      '<line x1="1.8" y1="8" x2="14.2" y2="8"/></svg></button>' +
+    '<span class="gsess" title="Session">4505</span><span class="gscroll" title="Scroll">&#9650;</span>';
+  box.querySelectorAll('[data-lay]').forEach(b => b.addEventListener('click', () => {
+    setLayout(layout === b.dataset.lay ? '1' : b.dataset.lay);
+  }));
+  const up = box.querySelector('.gscroll');
+  if (up) up.addEventListener('click', () => { pane.querySelector('.screen').scrollTop = 0; });
+  pane.appendChild(box);
+}
+
 function placePaneIcons(){
-  const box = document.querySelector('.ph-icons');
-  const a = AREAS[activeArea];
-  if (!box || !a || !a.pane) return;
-  if (box.parentElement !== a.pane) a.pane.appendChild(box);
+  ['A','B','C','D'].forEach(k => { const a = AREAS[k]; if (a && a.pane) buildPaneIcons(a.pane); });
 }
 
 function setActive(key){
