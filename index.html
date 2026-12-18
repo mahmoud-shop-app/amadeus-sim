@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 88 -->
+<!-- AMADEUS-SIM BUILD 89 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5062,7 +5062,7 @@ const COND = {
   'MEAL NOT PERMITTED - SEGMENT NOT CONFIRMED': [1472, 'الوجبة مش مسموحة على السيجمنت ده.'],
   'WEAP MUST BE ENTERED AS NN':       [506,   'WEAP بيتكتب NN مش HK.'],
   'FREE TEXT REQUIRED FOR ':          [4249,  'العنصر ده محتاج نص حر.'],
-  'PASSENGER ASSOCIATION REQUIRED FOR ': [1950, 'العنصر ده لازم يتحدد معاه المسافر.'],
+  'PASSENGER ASSOCIATION REQUIRED FOR ': [1950, 'العنصر ده لازم يتحدد معاه المسافر.', 'PASSENGER ASSOCIATION REQUIRED FOR '],
   'AREA NOT AVAILABLE':               [156,   'المنطقة/الشاشة مش متاحة في النسخة دي.'],
   'NO AIR SEGMENTS':                  [251,   'مفيش سيجمنتس هوائية على الحجز.'],
   'PAPER TICKET ONLY':                [156,   'التذكرة ورقية، مينفعش تتشال إلكترونيًا.'],
@@ -5093,7 +5093,10 @@ function condMatch(text){
 function errText(text){
   const m = condMatch(text);
   if (!m) return text;                       /* مش شرط معروف: النص زي ما هو */
-  const base = (typeof amadeusMessage === 'function' && amadeusMessage(m.code)) || text;
+  /* بعض الرسائل في الجدول مختصرة، والشرط بيحمل نصها الكامل (زي 1950).
+     لو الشرط فيه نص صريح بنستخدمه، وإلا بنستخدم نص الجدول. */
+  const explicit = (COND[m.key] && COND[m.key][2]) || null;
+  const base = explicit || (typeof amadeusMessage === 'function' && amadeusMessage(m.code)) || text;
   return m.tail ? base + m.tail : base;
 }
 
@@ -8147,7 +8150,11 @@ function cmdSR(entry, P){
   const joiner = (status === 'HK' || status === 'KK') ? ' ' : '-';
   const shown = 'SSR ' + code + ' ' + airline + ' ' + status + count +
     (text ? joiner + text.toUpperCase() : '') + (seg ? '/S' + seg : '') + (pax ? '/P' + pax : '');
-  P.ssrs.push({ text: shown });
+  /* مفيش /P = الخدمة لكل المسافرين (أماديوس بيوسّع الـSSR وقت الإدخال).
+     السطر المطبوع زي ما هو، لكن العنصر بيتحفظ مربوط بكل المسافرين. */
+  const allPax = P.names.map((_, i) => i + 1);
+  const applies = paxNums.length ? paxNums : allPax;
+  P.ssrs.push({ text: shown, paxList: applies });
   if (typeof P.logChange === 'function') P.logChange('SR', shown);
   P.saved = P.saved;
   return ok(shown,
@@ -8232,7 +8239,7 @@ function trainingContactSsr(entry,p){
     body+=language;
   } else {
     if (!p.segments.length) return bad('NO AIR SEGMENTS');
-    if (p.names.length>1 && !pax) return bad('PASSENGER ASSOCIATION REQUIRED FOR ');
+    if (p.names.length>1 && !pax) return bad('PASSENGER ASSOCIATION REQUIRED FOR ' + type);
     const f=body.split(body.indexOf('/')>=0 ? '/' : '-').map(a=>a.trim());
     const country=x=>/^[A-Z]{2,3}$/.test(x);
     const date=x=>{const d=/^(\d{2})([A-Z]{3})(\d{2})$/.exec(x);if(!d||!MONTHS.includes(d[2]))return false;const mon=MONTHS.indexOf(d[2]);return new Date(Date.UTC(2000+Number(d[3]),mon,Number(d[1]))).getUTCMonth()===mon;};
