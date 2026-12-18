@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 72 -->
+<!-- AMADEUS-SIM BUILD 74 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -937,6 +937,17 @@ html,body{overflow-x:hidden}
 @media (max-width: 1400px){ #pagetabs-top .ptab2{min-width:220px} }
 @media (max-width: 900px){ #pagetabs-top .ptab2{min-width:150px} }
 
+
+/* ================= أيقونات البانة الخضرا جوه البانة السودا، يمين أول سطر ================= */
+#panes .pane{position:relative}
+.ph-icons{position:absolute;top:3px;right:16px;z-index:7;display:inline-flex;align-items:center;gap:9px;background:transparent;border:0}
+.ph-icons .gico{background:transparent;border:0;color:#3FBF4A;padding:0 3px}
+.ph-icons .gico svg{width:17px;height:17px;stroke:#3FBF4A;stroke-width:1.7;fill:none}
+.ph-icons .gsess{background:#2FA83C;color:#0B120C;border:0;border-radius:2px;padding:1px 6px;font-size:11px}
+.ph-icons .gscroll{color:#3FBF4A;font-size:9px;padding:0 2px;border:1px solid #3FBF4A;border-radius:2px;line-height:1.1}
+/* الشريط الرمادي بقى فيه النص بس */
+#pagehdr{padding-right:10px}
+
 </style>
 </head>
 <body>
@@ -998,11 +1009,10 @@ html,body{overflow-x:hidden}
     <span id="processing" role="status" aria-live="polite" hidden>Processing...</span>
     <span class="ph-icons">
       <button class="gico" type="button" title="History"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.3 5.1A5.2 5.2 0 1 1 2.9 8.2" fill="none"/><path d="M3.3 2.1v3.2h3.2" fill="none"/><path d="M8 5.3v3.1l2.1 1.2" fill="none"/></svg></button>
-      <button class="gico" id="gico-doc" type="button" title="Document"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.8h5.2L12.6 5v9.2H4z" fill="none"/><path d="M9.2 1.8V5h3.4" fill="none"/><line x1="5.6" y1="8" x2="11" y2="8"/><line x1="5.6" y1="10.4" x2="11" y2="10.4"/></svg></button>
       <button class="gico" data-lay="2h" type="button" title="Split top/bottom"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="1.8" y1="8" x2="14.2" y2="8"/></svg></button>
       <button class="gico" data-lay="2v" type="button" title="Split side by side"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/></svg></button>
       <button class="gico" data-lay="4" type="button" title="Four panes"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/><line x1="1.8" y1="8" x2="14.2" y2="8"/></svg></button>
-      <span class="gsess" title="Session">4505 <i>&#9650;</i></span>
+      <span class="gsess" title="Session">4505</span><span class="gscroll" title="Scroll">&#9650;</span>
     </span>
   </div>
 
@@ -8736,8 +8746,17 @@ function areaBoot(key){
   /* شاشته مابتبدأش بـ READY — البانة بتفتح فاضية */
 }
 
+/* مجموعة أيقونات البانة بتتنقل للبانة النشطة عشان تبقى جوه السودا زي صورته */
+function placePaneIcons(){
+  const box = document.querySelector('.ph-icons');
+  const a = AREAS[activeArea];
+  if (!box || !a || !a.pane) return;
+  if (box.parentElement !== a.pane) a.pane.appendChild(box);
+}
+
 function setActive(key){
   setTimeout(() => { if (typeof renderCmdTabs === 'function') renderCmdTabs(); }, 0);
+  setTimeout(() => { try { placePaneIcons(); } catch (e) {} }, 0);
   if (!AREAS[key]) return;
   activeArea = key;
   Sim = AREAS[key].session;
