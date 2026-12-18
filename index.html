@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 78 -->
+<!-- AMADEUS-SIM BUILD 79 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6319,8 +6319,21 @@ function runEntry(raw){
   if (/^AN/.test(entry)) return cmdAN(entry);
   if (/^AC/.test(entry)) return cmdAC(entry);
   if (entry === 'MPAN') return Sim.lastNeutral ? ok(Sim.lastNeutral.display) : bad('NO DISPLAY');
-  if (/^\d{1,2}$/.test(entry) && Sim.lastAvail && Sim.lastAvail.rows && typeof cmdFlightInfo === 'function')
-    return cmdFlightInfo(Number(entry));
+  /* رقم لوحده: بيعرض عنصر الحجز لو فيه حجز مفتوح، وإلا سطر التوافر */
+  if (/^\d{1,2}(,\d{1,2})*$/.test(entry)){
+    const open = Sim.pnr && Sim.pnr.numbered().length;
+    if (open){
+      const nums = entry.split(',').map(Number);
+      const els = Sim.pnr.numbered().filter(el => nums.includes(el.num));
+      const missing = nums.filter(n => !Sim.pnr.numbered().some(el => el.num === n));
+      if (missing.length) return bad('INVALID ELEMENT NUMBER', 'مفيش عنصر بالرقم ' + missing.join(',') + ' في الحجز.');
+      return ok(Sim.pnr.display({ elements: els }),
+        'عرض عناصر محددة من الحجز. الأرقام دي هي نفس أرقام RT، وممكن تكتب أكتر من واحد بفاصلة زي 3,5.');
+    }
+    if (Sim.lastAvail && Sim.lastAvail.rows && typeof cmdFlightInfo === 'function')
+      return cmdFlightInfo(Number(entry));
+    return bad('NO DISPLAY', 'مفيش حجز مفتوح ولا عرض توافر. اعمل RT للوكيتر أو AN للتوافر الأول.');
+  }
   m = /^DO([1-9]\d?)$/.exec(entry);
   if (m) return cmdFlightInfo(Number(m[1]));
   if (/^SS/.test(entry)) return cmdSS(entry);
