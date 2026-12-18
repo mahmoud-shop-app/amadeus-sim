@@ -589,7 +589,7 @@ body{background:var(--chrome2);color:var(--chrome-ink)}
 
   <div id="recommend">
     <span class="rtab">Recommendations</span>
-    <span class="rtext" id="rec-text">Complete the phone and the ticketing arrangement before you issue. F2 for training, F4 for the calculator.</span>
+    <span class="rtext" id="rec-text">Complete the phone and the ticketing arrangement before you issue.</span>
   </div>
 
   <div class="decode-bar empty" id="decode-bar">حط الماوس على أي سطر وأنا أشرحه بالكلام</div>
@@ -613,15 +613,6 @@ body{background:var(--chrome2);color:var(--chrome-ink)}
     <span class="cell" id="st-line">Line 1</span>
     <span class="sep">|</span>
     <span class="cell" id="st-col">Column 1</span>
-    <span class="sep">|</span>
-    <span id="sign">MS/SU</span>
-    <span id="office">CAI1A0980</span>
-    <span class="sep">|</span>
-    <span id="clock"></span>
-    <span class="sep">|</span>
-    <span id="locator">NO PNR</span>
-    <span class="grow"></span>
-    <span id="tools"><b id="t-train">F2 TRAINING</b><b id="t-split">F3 SPLIT</b><b id="t-calc">F4 CALCULATOR</b></span>
   </div>
   <div id="rail">
     <button class="rico" title="Help">?</button>
@@ -630,6 +621,7 @@ body{background:var(--chrome2);color:var(--chrome-ink)}
     <button class="rico" title="Monitor">&#9636;</button>
     <button class="rico" title="Queues">Q</button>
     <button class="rico" title="Training (F2)" id="rail-train">T</button>
+    <button class="rico" title="Split screen (F3)" id="rail-split">&#9635;</button>
     <button class="rico" title="Calculator (F4)" id="rail-calc">&#177;</button>
   </div>
 </div>
@@ -7392,7 +7384,8 @@ function setLayout(mode){
   $('#ico-v').classList.toggle('on', mode === '2v' || mode === '4');
   $('#ico-h').classList.toggle('on', mode === '2h');
   $('#ico-4').classList.toggle('on', mode === '4');
-  $('#t-split').classList.toggle('on', mode !== '1');
+  const ts = $('#t-split'); if (ts) ts.classList.toggle('on', mode !== '1');
+  const rs = $('#rail-split'); if (rs) rs.classList.toggle('on', mode !== '1');
   if (mode === '1'){ setBMode('terminal'); if (activeArea !== 'A') setActive('A'); }
   else if (!AREAS[activeArea] || AREAS[activeArea].pane.hidden) setActive(vis[vis.length - 1]);
   requestAnimationFrame(() => {
@@ -7610,11 +7603,6 @@ function updateChrome(){
 function updateStatus(){
   const a = AREAS[activeArea];
   const s = a ? a.session : Sim;
-  let loc = 'NO PNR';
-  if (s && s.pnr && s.pnr.saved && s.pnr.locator) loc = s.pnr.locator;
-  else if (s && s.pnr && (s.pnr.names.length || s.pnr.segments.length)) loc = '';
-  else if (s && s.lastLocator) loc = s.lastLocator;
-  const l = $('#locator'); if (l) l.textContent = loc;
   const ln = $('#st-line');
   if (ln && a) ln.textContent = 'Line ' + Math.max(1, a.screen.querySelectorAll('.l').length + 1);
   const tab = null;
@@ -8146,12 +8134,10 @@ document.addEventListener('keydown', ev => {
 $('#btn-ir').addEventListener('click', () => { const a = AREAS[activeArea]; a.input.value = 'IR'; submit(a); });
 $('#btn-er').addEventListener('click', () => { const a = AREAS[activeArea]; a.input.value = 'ER'; submit(a); });
 $('#t-close').addEventListener('click', () => toggleTraining(false));
-$('#t-train').addEventListener('click', () => toggleTraining(!trainingOpen));
-$('#t-split').addEventListener('click', () => setLayout(layout === '1' ? '2v' : '1'));
-$('#t-calc').addEventListener('click', () => {
+function openCalc(){
   if (layout === '1') setLayout('2v');
   setBMode(bMode === 'calc' ? 'terminal' : 'calc');
-});
+}
 function screenText(key){
   const a = AREAS[key || activeArea];
   if (!a) return '';
@@ -8185,10 +8171,11 @@ document.addEventListener('keydown', ev => {
 document.querySelectorAll('.pico').forEach(b => {
   b.addEventListener('click', () => setLayout(b.dataset.lay));
 });
-['rail-train','rail-calc'].forEach(id => {
+[['rail-train', () => toggleTraining(!trainingOpen)],
+ ['rail-split', () => setLayout(layout === '1' ? '2v' : '1')],
+ ['rail-calc',  () => openCalc()]].forEach(([id, fn]) => {
   const el = document.getElementById(id);
-  if (!el) return;
-  el.addEventListener('click', () => { if (id === 'rail-train') toggleTraining(!trainingOpen); else setLayout(layout === '1' ? '2v' : '1'); });
+  if (el) el.addEventListener('click', fn);
 });
 $('#ico-v').addEventListener('click', () => setLayout(layout === '2v' ? '1' : '2v'));
 $('#ico-h').addEventListener('click', () => setLayout(layout === '2h' ? '1' : '2h'));
