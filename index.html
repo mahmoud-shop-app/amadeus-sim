@@ -628,23 +628,33 @@ function money(v, code){
    ------------------------------------------------------------------ */
 
 const AIRPORTS = {
-  CAI: { city: 'CAIRO',        country: 'EG', name: 'CAIRO.INTL',   ar: 'القاهرة',   tz: 2 },
-  LHR: { dst: 1, city: 'LONDON',       country: 'GB', name: 'HEATHROW',     ar: 'لندن',      tz: 0 },
-  DXB: { city: 'DUBAI',        country: 'AE', name: 'DUBAI.INTL',   ar: 'دبي',       tz: 4 },
-  JED: { city: 'JEDDAH',       country: 'SA', name: 'KING.ABDULAZIZ', ar: 'جدة',     tz: 3 },
-  RUH: { city: 'RIYADH',       country: 'SA', name: 'KING.KHALID',  ar: 'الرياض',    tz: 3 },
-  IST: { dst: 1, city: 'ISTANBUL',     country: 'TR', name: 'ISTANBUL',     ar: 'إسطنبول',   tz: 3 },
-  CDG: { dst: 1, city: 'PARIS',        country: 'FR', name: 'CHARLES.DE.GAULLE', ar: 'باريس', tz: 1 },
-  ORY: { dst: 1, city: 'PARIS',        country: 'FR', name: 'ORLY',           ar: 'باريس',     tz: 1 },
-  NRT: { city: 'TOKYO',        country: 'JP', name: 'NARITA',         ar: 'طوكيو',     tz: 9 },
-  JFK: { dst: 1, city: 'NEW YORK',     country: 'US', state: 'NY', name: 'KENNEDY',        ar: 'نيويورك',   tz: -5 },
-  EWR: { dst: 1, city: 'NEW YORK',     country: 'US', state: 'NY', name: 'NEWARK',         ar: 'نيويورك',   tz: -5 },
-  FRA: { dst: 1, city: 'FRANKFURT',    country: 'DE', name: 'FRANKFURT',    ar: 'فرانكفورت', tz: 1 },
-  AMM: { city: 'AMMAN',        country: 'JO', name: 'QUEEN.ALIA',   ar: 'عمّان',     tz: 3 },
-  KWI: { city: 'KUWAIT',       country: 'KW', name: 'KUWAIT.INTL',  ar: 'الكويت',    tz: 3 },
-  DOH: { city: 'DOHA',         country: 'QA', name: 'HAMAD.INTL',   ar: 'الدوحة',    tz: 3 },
-  AUH: { city: 'ABU.DHABI',    country: 'AE', name: 'ABU.DHABI.INTL', ar: 'أبوظبي',  tz: 4 }
+  CAI: { city: 'CAIRO',        country: 'EG', name: 'CAIRO.INTL',   ar: 'القاهرة',   tz: 2, ll: [30.111, 31.414]},
+  LHR: { dst: 1, city: 'LONDON',       country: 'GB', name: 'HEATHROW',     ar: 'لندن',      tz: 0, ll: [51.47, -0.454]},
+  DXB: { city: 'DUBAI',        country: 'AE', name: 'DUBAI.INTL',   ar: 'دبي',       tz: 4, ll: [25.253, 55.365]},
+  JED: { city: 'JEDDAH',       country: 'SA', name: 'KING.ABDULAZIZ', ar: 'جدة',     tz: 3, ll: [21.679, 39.157]},
+  RUH: { city: 'RIYADH',       country: 'SA', name: 'KING.KHALID',  ar: 'الرياض',    tz: 3, ll: [24.958, 46.699]},
+  IST: { dst: 1, city: 'ISTANBUL',     country: 'TR', name: 'ISTANBUL',     ar: 'إسطنبول',   tz: 3, ll: [41.275, 28.752]},
+  CDG: { dst: 1, city: 'PARIS',        country: 'FR', name: 'CHARLES.DE.GAULLE', ar: 'باريس', tz: 1, ll: [49.01, 2.548]},
+  ORY: { dst: 1, city: 'PARIS',        country: 'FR', name: 'ORLY',           ar: 'باريس',     tz: 1, ll: [48.723, 2.379]},
+  NRT: { city: 'TOKYO',        country: 'JP', name: 'NARITA',         ar: 'طوكيو',     tz: 9, ll: [35.772, 140.393]},
+  JFK: { dst: 1, city: 'NEW YORK',     country: 'US', state: 'NY', name: 'KENNEDY',        ar: 'نيويورك',   tz: -5, ll: [40.641, -73.778]},
+  EWR: { dst: 1, city: 'NEW YORK',     country: 'US', state: 'NY', name: 'NEWARK',         ar: 'نيويورك',   tz: -5, ll: [40.69, -74.169]},
+  FRA: { dst: 1, city: 'FRANKFURT',    country: 'DE', name: 'FRANKFURT',    ar: 'فرانكفورت', tz: 1, ll: [50.037, 8.562]},
+  AMM: { city: 'AMMAN',        country: 'JO', name: 'QUEEN.ALIA',   ar: 'عمّان',     tz: 3, ll: [31.723, 35.993]},
+  KWI: { city: 'KUWAIT',       country: 'KW', name: 'KUWAIT.INTL',  ar: 'الكويت',    tz: 3, ll: [29.24, 47.969]},
+  DOH: { city: 'DOHA',         country: 'QA', name: 'HAMAD.INTL',   ar: 'الدوحة',    tz: 3, ll: [25.273, 51.608]},
+  AUH: { city: 'ABU.DHABI',    country: 'AE', name: 'ABU.DHABI.INTL', ar: 'أبوظبي',  tz: 4, ll: [24.433, 54.651]}
 };
+
+/* المسافة الميلادية بين مطارين (great circle) — بتستخدم في TPM بتاع FQD */
+function routeMiles(org, dst){
+  const a = AIRPORTS[org], b = AIRPORTS[dst];
+  if (!a || !b || !a.ll || !b.ll) return 0;
+  const R = 3958.8, rad = d => d * Math.PI / 180;
+  const dLat = rad(b.ll[0] - a.ll[0]), dLon = rad(b.ll[1] - a.ll[1]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.ll[0])) * Math.cos(rad(b.ll[0])) * Math.sin(dLon / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+}
 
 /* فرق التوقيت الصيفي: بيتطبّق على أوروبا وأمريكا في شهور الصيف */
 function dstTz(airport, date){
@@ -994,6 +1004,142 @@ function fareRules(fare, category){
 function routeList(){
   return Object.keys(ROUTES).map(k => ({ key:k, org:k.slice(0,3), dst:k.slice(3,6) }));
 }
+
+</script>
+<script>
+/* js/data/routes-extra.js */
+/* ------------------------------------------------------------------
+   توسعة شبكة المحاكي: مسارات مباشرة من القاهرة بكاريرز حقيقية بتطيرها
+   فعلًا (أكواد وأرقام الرحلات على نفس النمط الحقيقي، والأوقات محاكاة).
+   الغرض: شبكة FQD تبقى مبنية على اللي بيخدم السوق فعلًا في البيانات.
+   ------------------------------------------------------------------ */
+
+function _cls(spec){
+  const out = {};
+  'J C D W S A Y B M K Q L V'.split(' ').forEach((k, i) => { out[k] = spec[i] === undefined ? 0 : spec[i]; });
+  return out;
+}
+
+Object.assign(ROUTES, {
+  CAIDXB: [
+    { al:'EK', flt:'924', dep:'1205', arr:'1725', eqp:'77W', dur:'3:20', term:{d:'3',a:'3'}, cls:_cls([9,6,4,9,9,7,9,9,8,6,4,2,1]) },
+    { al:'FZ', flt:'176', dep:'1830', arr:'2255', eqp:'73H', dur:'3:25', term:{d:'3',a:'2'}, cls:_cls([0,0,0,0,0,0,9,8,6,4,2,1,0]) },
+    { al:'MS', flt:'912', dep:'1015', arr:'1535', eqp:'738', dur:'3:20', term:{d:'3',a:'1'}, cls:_cls([7,4,2,0,0,0,9,7,5,3,2,1,0]) }
+  ],
+  CAIDOH: [
+    { al:'QR', flt:'1302', dep:'0110', arr:'0525', eqp:'320', dur:'3:15', term:{d:'3',a:'1'}, cls:_cls([9,5,3,9,7,5,9,9,7,5,3,1,0]) },
+    { al:'MS', flt:'936', dep:'1440', arr:'1900', eqp:'738', dur:'3:20', term:{d:'3',a:'1'}, cls:_cls([6,3,1,0,0,0,9,7,5,3,1,0,0]) }
+  ],
+  CAIIST: [
+    { al:'TK', flt:'691', dep:'0430', arr:'0755', eqp:'321', dur:'2:25', term:{d:'3',a:'I'}, cls:_cls([9,6,4,9,9,8,9,9,8,7,5,3,2]) },
+    { al:'MS', flt:'737', dep:'0930', arr:'1255', eqp:'320', dur:'2:25', term:{d:'3',a:'I'}, cls:_cls([7,4,2,0,0,0,9,8,6,4,2,1,0]) }
+  ],
+  CAIJED: [
+    { al:'SV', flt:'386', dep:'0610', arr:'0835', eqp:'320', dur:'2:25', term:{d:'3',a:'1'}, cls:_cls([9,6,4,9,8,6,9,9,8,6,4,2,1]) },
+    { al:'MS', flt:'661', dep:'1500', arr:'1725', eqp:'738', dur:'2:25', term:{d:'3',a:'1'}, cls:_cls([8,5,3,0,0,0,9,8,6,5,3,1,0]) }
+  ],
+  CAIRUH: [
+    { al:'SV', flt:'388', dep:'2200', arr:'0025', arrNext:true, eqp:'320', dur:'2:25', term:{d:'3',a:'1'}, cls:_cls([9,7,5,9,9,7,9,9,8,7,5,3,1]) },
+    { al:'MS', flt:'651', dep:'0700', arr:'0925', eqp:'738', dur:'2:25', term:{d:'3',a:'1'}, cls:_cls([7,4,2,0,0,0,9,8,6,4,2,1,0]) }
+  ],
+  CAIKWI: [
+    { al:'KU', flt:'542', dep:'1140', arr:'1500', eqp:'320', dur:'2:20', term:{d:'3',a:'1'}, cls:_cls([9,5,3,9,7,5,9,8,7,5,3,1,0]) },
+    { al:'MS', flt:'610', dep:'1745', arr:'2105', eqp:'738', dur:'2:20', term:{d:'3',a:'1'}, cls:_cls([6,3,1,0,0,0,9,7,5,3,1,0,0]) }
+  ],
+  CAIAUH: [
+    { al:'EY', flt:'654', dep:'0945', arr:'1425', eqp:'320', dur:'3:40', term:{d:'3',a:'3'}, cls:_cls([9,6,4,9,8,6,9,9,8,6,4,2,1]) },
+    { al:'MS', flt:'914', dep:'1615', arr:'2055', eqp:'738', dur:'3:40', term:{d:'3',a:'1'}, cls:_cls([6,3,1,0,0,0,9,7,5,3,1,0,0]) }
+  ],
+  CAIAMM: [
+    { al:'RJ', flt:'508', dep:'0700', arr:'0920', eqp:'320', dur:'2:20', term:{d:'3',a:'1'}, cls:_cls([9,6,4,9,8,6,9,9,8,6,4,2,1]) },
+    { al:'MS', flt:'701', dep:'1330', arr:'1550', eqp:'738', dur:'2:20', term:{d:'3',a:'1'}, cls:_cls([7,4,2,0,0,0,9,8,6,4,2,1,0]) }
+  ],
+  CAIFRA: [
+    { al:'LH', flt:'586', dep:'0330', arr:'0700', eqp:'333', dur:'4:30', term:{d:'3',a:'1'}, cls:_cls([9,6,4,9,8,6,9,9,8,7,5,3,1]) },
+    { al:'MS', flt:'785', dep:'1020', arr:'1350', eqp:'789', dur:'4:30', term:{d:'3',a:'1'}, cls:_cls([8,5,3,0,0,0,9,8,7,5,3,1,0]) }
+  ],
+  CAICDG: [
+    { al:'AF', flt:'568', dep:'0245', arr:'0700', eqp:'320', dur:'4:15', term:{d:'3',a:'2E'}, cls:_cls([9,6,4,9,8,6,9,9,8,7,5,3,1]) },
+    { al:'MS', flt:'799', dep:'0900', arr:'1315', eqp:'789', dur:'4:15', term:{d:'3',a:'1'}, cls:_cls([8,5,3,0,0,0,9,8,7,5,3,1,0]) }
+  ]
+});
+
+Object.assign(FARES, {
+  CAIDXB: { cur:'EGP', base:8200,  tax:[['EG',405],['AE',230],['YR',520]] },
+  CAIDOH: { cur:'EGP', base:8600,  tax:[['EG',405],['QA',210],['YR',540]] },
+  CAIIST: { cur:'EGP', base:6400,  tax:[['EG',405],['TR',180],['YR',430]] },
+  CAIJED: { cur:'EGP', base:7800,  tax:[['EG',405],['SA',190],['YR',470]] },
+  CAIRUH: { cur:'EGP', base:7600,  tax:[['EG',405],['SA',190],['YR',470]] },
+  CAIKWI: { cur:'EGP', base:8100,  tax:[['EG',405],['KW',170],['YR',500]] },
+  CAIAUH: { cur:'EGP', base:8300,  tax:[['EG',405],['AE',230],['YR',520]] },
+  CAIAMM: { cur:'EGP', base:5900,  tax:[['EG',405],['JO',160],['YR',410]] },
+  CAIFRA: { cur:'EGP', base:11800, tax:[['EG',405],['DE',320],['YR',690]] },
+  CAICDG: { cur:'EGP', base:11200, tax:[['EG',405],['FR',300],['YR',660]] }
+});
+
+Object.assign(ROUTES, {
+  FRANRT: (ROUTES.FRANRT || []).concat([
+    { al:'NH', flt:'218', dep:'1130', arr:'0645', arrNext:true, eqp:'789', dur:'11:15', term:{d:'1',a:'1'}, cls:_cls([9,6,4,9,8,6,9,9,8,6,4,2,1]) }
+  ])
+});
+
+</script>
+<script>
+/* js/data/routes-hubs.js */
+/* ------------------------------------------------------------------
+   مسارات المحاور الرئيسية باتجاه لندن — عشان كاريرز الترانزيت تبقى
+   موجودة فعلًا في البيانات، وشبكة FQD للسوق تطلع منها بدل قايمة ثابتة.
+   الرحلات والأوقات محاكاة، والكاريرز بتطير المسارات دي فعليًا.
+   ------------------------------------------------------------------ */
+
+(function(){
+  const spec = (s) => {
+    const o = {};
+    'J C D W S A Y B M K Q L V'.split(' ').forEach((k, i) => { o[k] = s[i] === undefined ? 0 : s[i]; });
+    return o;
+  };
+  const full = [9,6,4,9,8,6,9,9,8,6,4,2,1];
+  const mid  = [7,4,2,0,0,0,9,8,6,4,2,1,0];
+  const low  = [5,3,1,0,0,0,9,7,5,3,1,0,0];
+
+  const defs = [
+    ['DXBLHR', [['EK','1','0245','0720','388','7:35',full], ['BA','108','0115','0600','789','7:45',full], ['EK','29','0945','1420','77W','7:35',full]]],
+    ['DOHLHR', [['QR','3','0135','0655','388','7:20',full], ['BA','122','0730','1300','789','7:30',full]]],
+    ['ISTLHR', [['TK','1979','0830','1035','32Q','4:05',full], ['BA','675','1300','1505','320','4:05',mid]]],
+    ['JEDLHR', [['SV','113','0230','0730','789','6:00',full], ['BA','132','0700','1200','777','6:00',mid]]],
+    ['RUHLHR', [['SV','111','0300','0800','789','6:00',full]]],
+    ['AUHLHR', [['EY','17','0215','0655','789','6:40',full], ['BA','72','0900','1340','777','6:40',mid]]],
+    ['KWILHR', [['KU','103','0900','1400','338','6:00',mid], ['BA','156','1730','2230','777','6:00',mid]]],
+    ['CDGLHR', [['AF','1680','0730','0800','320','1:30',full], ['BA','303','0945','1015','319','1:30',full]]],
+    ['FRALHR', [['LH','900','0730','0810','32N','1:40',full], ['BA','901','1100','1140','319','1:40',full]]],
+    ['AMMLHR', [['RJ','111','1030','1400','320','5:30',mid]]]
+  ];
+
+  defs.forEach(([key, list]) => {
+    if (!ROUTES[key]) ROUTES[key] = list.map(([al, flt, dep, arr, eqp, dur, cls]) =>
+      ({ al, flt, dep, arr, eqp, dur, term:{d:'1',a:'5'}, cls:spec(cls) }));
+  });
+
+  /* أسعار تقديرية للمسارات الجديدة (محاكاة) */
+  const fares = {
+    DXBLHR: ['AED', 3450, [['AE',120],['GB',85],['YR',640]]],
+    DOHLHR: ['QAR', 3320, [['QA',110],['GB',85],['YR',620]]],
+    ISTLHR: ['TRY', 9800, [['TR',95],['GB',85],['YR',410]]],
+    JEDLHR: ['SAR', 3480, [['SA',115],['GB',85],['YR',600]]],
+    RUHLHR: ['SAR', 3420, [['SA',115],['GB',85],['YR',600]]],
+    AUHLHR: ['AED', 3510, [['AE',120],['GB',85],['YR',630]]],
+    KWILHR: ['KWD', 285,  [['KW',12],['GB',85],['YR',52]]],
+    CDGLHR: ['EUR', 210,  [['FR',38],['GB',85],['YR',46]]],
+    FRALHR: ['EUR', 205,  [['DE',36],['GB',85],['YR',45]]],
+    AMMLHR: ['JOD', 640,  [['JO',48],['GB',85],['YR',120]]]
+  };
+  Object.keys(fares).forEach(k => {
+    if (!FARES[k]){
+      const [cur, base, tax] = fares[k];
+      FARES[k] = { cur, base, tax };
+    }
+  });
+})();
 
 </script>
 <script>
@@ -1818,6 +1964,107 @@ class PNR {
 
 </script>
 <script>
+/* js/errors.js */
+/* ------------------------------------------------------------------
+   errors.js — كتالوج رسائل الخطأ.
+   كل شرط له نص واحد ثابت هنا، عشان نفس الغلط يطلع بنفس الكلام دايمًا.
+   النص الإنجليزي هو اللي بيتطبع على الشاشة. الشرح العربي (teach)
+   مابيتطبعش غير لما وضع التدريب يكون شغال: SIMTEACHON / SIMTEACHOFF.
+   ------------------------------------------------------------------ */
+
+let TEACH_MODE = false;
+
+const ERRORS = {
+  'NO PNR IN AAA':        { text: 'NO PNR IN AAA',        teach: 'مفيش حجز مفتوح في الشاشة. لو الحجز محفوظ، اكتب RT والريسورد لوكيتر بتاعه (6 حروف) عشان تفتحه من جديد.' },
+  'INVALID FORMAT':       { text: 'INVALID FORMAT',       teach: 'الصيغة اللي كتبتها مش من صيغ الإدخال المعروفة. راجع الأمر نفسه والحقول اللي بعده.' },
+  'INVALID DATE':         { text: 'INVALID DATE',         teach: 'التاريخ مش مقروء أو عدّى. اكتبه DDMMM زي 24DEC، ويكون في المستقبل.' },
+  'INVALID CITY PAIR':    { text: 'INVALID CITY PAIR',    teach: 'المسار غلط: لازم كود مدينة/مطار صالح من وإلى، وميكونوش نفس المكان.' },
+  'CITY/AIRPORT NOT FOUND': { text: 'CITY/AIRPORT NOT FOUND', teach: 'الكود مش موجود في قاعدة المحاكي. راجع كود المدينة أو المطار.' },
+  'NO FLIGHT':            { text: 'NO FLIGHT',            teach: 'مفيش رحلة بالرقم/الكارير ده على المسار أو في التاريخ اللي اخترته.' },
+  'NO AVAILABILITY DISPLAY': { text: 'NO AVAILABILITY DISPLAY', teach: 'مفيش شاشة توفر معروضة قبل كده. اكتب AN الأول (مسار + تاريخ) وبعدها بيع أو اعرض.' },
+  'SEGMENT DOES NOT EXIST': { text: 'SEGMENT DOES NOT EXIST', teach: 'رقم السيجمنت مش على الحجز. اعرض الحجز (RT) وشوف أرقام السيجمنتس.' },
+  'INVALID SEGMENT':      { text: 'INVALID SEGMENT',      teach: 'رقم السيجمنت غلط أو مش موجود في الحجز.' },
+  'INVALID PASSENGER':    { text: 'INVALID PASSENGER',    teach: 'رقم المسافر مش على الحجز. اعرض الحجز وشوف ترتيب الأسماء.' },
+  'INVALID LINE NUMBER':  { text: 'INVALID LINE NUMBER',  teach: 'رقم السطر اللي كتبته مش موجود في الشاشة الحالية.' },
+  'INVALID ELEMENT NUMBER': { text: 'INVALID ELEMENT NUMBER', teach: 'رقم العنصر مش موجود في الحجز.' },
+  'NO PNR FOUND FOR ':    { text: 'NO PNR FOUND FOR ',    teach: 'مفيش حجز بالريسورد لوكيتر ده.' },
+  'NO SUCH RECORD':       { text: 'NO SUCH RECORD',       teach: 'مفيش ريكورد بالرقم ده.' },
+  'NEED NAME':            { text: 'NEED NAME',            teach: 'الحجز من غير اسم. اكتب NM الأول.' },
+  'NEED NAME/ITINERARY':  { text: 'NEED NAME/ITINERARY',  teach: 'محتاج اسم ومسار قبل الأمر ده.' },
+  'NEED SEGMENT':         { text: 'NEED SEGMENT',         teach: 'محتاج سيجمنت على الحجز الأول.' },
+  'NEED TST':             { text: 'NEED TST',             teach: 'محتاج TST مسعّر. اكتب FXP الأول.' },
+  'NEED TICKETING ARRANGEMENT': { text: 'NEED TICKETING ARRANGEMENT', teach: 'محتاج ترتيب إصدار (TKOK/TKTL).' },
+  'NO FARE':              { text: 'NO FARE',              teach: 'مفيش سعر متاح للمسار/الدرجة دي في بيانات المحاكي.' },
+  'NO FARE - PRICE FIRST': { text: 'NO FARE - PRICE FIRST', teach: 'مفيش سعر لسه. سعّر الحجز الأول (FXP) أو اعمل FQD.' },
+  'NO FARE FOR ITINERARY': { text: 'NO FARE FOR ITINERARY', teach: 'مفيش سعر للمسار ده بالكامل.' },
+  'NO ITINERARY TO PRICE': { text: 'NO ITINERARY TO PRICE', teach: 'مفيش مسار يتسعّر. ضيف سيجمنت الأول.' },
+  'NO CURRENT FARE IN SYSTEM': { text: 'NO CURRENT FARE IN SYSTEM', teach: 'مفيش سعر حالي محفوظ في السيستم للعنصر ده.' },
+  'NO TST':               { text: 'NO TST',               teach: 'مفيش TST على الحجز.' },
+  'NO TST RECORD EXISTS': { text: 'NO TST RECORD EXISTS', teach: 'مفيش ريكورد TST بالرقم ده.' },
+  'NO TSM':               { text: 'NO TSM',               teach: 'مفيش TSM على الحجز. اعمله بـ TQM.' },
+  'NO TICKET RECORD':     { text: 'NO TICKET RECORD',     teach: 'مفيش سجل تذكرة للعنصر ده.' },
+  'NO TICKET ON FILE':    { text: 'NO TICKET ON FILE',    teach: 'مفيش رقم تذكرة على الحجز. أصدر الأول (TTP).' },
+  'NO TICKET TO EXCHANGE': { text: 'NO TICKET TO EXCHANGE', teach: 'مفيش تذكرة تتبدّل. الاستبدال محتاج تذكرة أصلية.' },
+  'NO EXCHANGED TICKET':  { text: 'NO EXCHANGED TICKET',  teach: 'مفيش تذكرة مستبدلة على الحجز.' },
+  'TICKET NOT FOUND':     { text: 'TICKET NOT FOUND',     teach: 'رقم التذكرة مش موجود في المحاكي.' },
+  'NO REFUND RECORD':     { text: 'NO REFUND RECORD',     teach: 'مفيش ريكورد استرداد للعنصر ده.' },
+  'NO PROCESSED REFUND':  { text: 'NO PROCESSED REFUND',  teach: 'مفيش استرداد معالج بالرقم ده.' },
+  'REFUND ALREADY PROCESSED': { text: 'REFUND ALREADY PROCESSED', teach: 'الكوبون اترد قبل كده. مينفعش يترد مرتين.' },
+  'REFUND NOT PERMITTED - NON REFUNDABLE FARE': { text: 'REFUND NOT PERMITTED - NON REFUNDABLE FARE', teach: 'التذكرة غير قابلة للاسترداد حسب شروط سعرها.' },
+  'NO EMD':               { text: 'NO EMD',               teach: 'مفيش EMD على الحجز.' },
+  'NO SEATS AVAILABLE':   { text: 'NO SEATS AVAILABLE',   teach: 'مفيش كراسي متاحة في الدرجة دي.' },
+  'NO SEAT REQUEST':      { text: 'NO SEAT REQUEST',      teach: 'مفيش طلب كرسي على الحجز.' },
+  'CLASS NOT AVAILABLE':  { text: 'CLASS NOT AVAILABLE',  teach: 'الدرجة/كلاس الحجز مش متاحة على الرحلة دي.' },
+  'QUEUE EMPTY':          { text: 'QUEUE EMPTY',          teach: 'الطابور فاضي.' },
+  'NO DISPLAY':           { text: 'NO DISPLAY',           teach: 'مفيش شاشة معروضة قبل الأمر ده.' },
+  'NO HELP FOR THIS ENTRY': { text: 'NO HELP FOR THIS ENTRY', teach: 'مفيش صفحة مساعدة للإدخال ده.' },
+  'NO PREVIOUS ENTRY':    { text: 'NO PREVIOUS ENTRY',    teach: 'مفيش إدخال سابق ترجع له.' },
+  'CURRENCY CODE NOT FOUND': { text: 'CURRENCY CODE NOT FOUND', teach: 'كود العملة مش موجود في جدول الأسعار.' },
+  'NO COUNTRY FOR ':      { text: 'NO COUNTRY FOR ',      teach: 'مفيش دولة مربوطة بالكود ده.' },
+  'NO AIRLINE FOR ':      { text: 'NO AIRLINE FOR ',      teach: 'الكارير مش موجود في بيانات المحاكي.' },
+  'INVALID TAX NUMBER':   { text: 'INVALID TAX NUMBER',   teach: 'رقم الضريبة غلط.' },
+  'INVALID SSR CODE - NOT IN THIS BUILD': { text: 'INVALID SSR CODE - NOT IN THIS BUILD', teach: 'كود الـSSR ده مش مدعوم في النسخة دي.' },
+  'INVALID SERVICE LINE': { text: 'INVALID SERVICE LINE', teach: 'رقم سطر الخدمة غلط.' },
+  'INVALID COUPON STATUS FOR ATC TRANSACTION': { text: 'INVALID COUPON STATUS FOR ATC TRANSACTION', teach: 'حالة الكوبون مش بتسمح بالعملية دي.' },
+  'ONE MEAL PER PASSENGER PER SEGMENT': { text: 'ONE MEAL PER PASSENGER PER SEGMENT', teach: 'وجبة واحدة بس لكل مسافر على السيجمنت.' },
+  'MEAL NOT PERMITTED - SEGMENT NOT CONFIRMED': { text: 'MEAL NOT PERMITTED - SEGMENT NOT CONFIRMED', teach: 'الوجبة محتاجة سيجمنت مؤكد.' },
+  'WEAP MUST BE ENTERED AS NN': { text: 'WEAP MUST BE ENTERED AS NN', teach: 'WEAP بيتكتب NN مش HK.' },
+  'FREE TEXT REQUIRED FOR ': { text: 'FREE TEXT REQUIRED FOR ', teach: 'العنصر ده محتاج نص حر.' },
+  'PASSENGER ASSOCIATION REQUIRED FOR ': { text: 'PASSENGER ASSOCIATION REQUIRED FOR ', teach: 'العنصر ده لازم يتحدد معاه المسافر.' },
+  'CHECK SEGMENT ENTRY':  { text: 'CHECK SEGMENT ENTRY',  teach: 'راجع سطر السيجمنت: الكارير والرحلة والتاريخ والدرجة.' },
+  'AREA NOT AVAILABLE':   { text: 'AREA NOT AVAILABLE',   teach: 'المنطقة/الشاشة مش متاحة في النسخة دي.' },
+  'NO AIR SEGMENTS':      { text: 'NO AIR SEGMENTS',      teach: 'مفيش سيجمنتس هوائية على الحجز.' },
+  'PAPER TICKET ONLY':    { text: 'PAPER TICKET ONLY',    teach: 'التذكرة ورقية، مينفعش تتشال إلكترونيًا.' },
+  'ORIGINAL ISSUE NOT PRESENT': { text: 'ORIGINAL ISSUE NOT PRESENT', teach: 'بيانات الإصدار الأصلي ناقصة على التذكرة.' },
+  'INVALID - TICKET ALREADY ISSUED': { text: 'INVALID - TICKET ALREADY ISSUED', teach: 'الحجز اتصدر خلاص. أي تعديل بعد كده يمشي على TTC/ATC.' },
+  'INVALID - TICKETED PNR': { text: 'INVALID - TICKETED PNR', teach: 'الحجز مصدر، العملية دي للحجوزات غير المصدرة.' },
+  'INVALID - TST EXISTS - DELETE TST': { text: 'INVALID - TST EXISTS - DELETE TST', teach: 'في TST موجود. امسحه الأول (TTE) وبعدين سعّر من جديد.' },
+  'TST ALREADY AN EXCHANGE TST': { text: 'TST ALREADY AN EXCHANGE TST', teach: 'الـTST ده TST استبدال بالفعل.' },
+  'TICKET NUMBER LOOKUP NOT AVAILABLE IN THIS REPLICA': { text: 'TICKET NUMBER LOOKUP NOT AVAILABLE IN THIS REPLICA', teach: 'البحث برقم التذكرة لوحده مش مبني في النسخة دي؛ ابحث بالريسورد لوكيتر.' },
+  'DOCUMENT NUMBER NOT ELIGIBLE FOR AMADEUS TICKET CHANGER': { text: 'DOCUMENT NUMBER NOT ELIGIBLE FOR AMADEUS TICKET CHANGER', teach: 'المستند ده مش داخل في Ticket Changer.' },
+  'EMD REFUND - RECORD SHAPE NOT VERIFIED IN THIS BUILD': { text: 'EMD REFUND - RECORD SHAPE NOT VERIFIED IN THIS BUILD', teach: 'استرداد الـEMD: شكل الريكورد مش متحقق في النسخة دي.' }
+};
+
+function errText(code){
+  const e = ERRORS[code];
+  return (e && e.text) ? e.text : code;
+}
+
+function errTeach(code, fallback){
+  const e = ERRORS[code];
+  return (e && e.teach) ? e.teach : (fallback || '');
+}
+
+/* أوامر وضع التدريب */
+function teachEntry(entry){
+  if (entry === 'SIMTEACHON'){ TEACH_MODE = true;  return ok('TEACHING MODE ON', 'من هنا ورايح الشرح العربي بيظهر في شريط التوصيات تحت. الشاشة نفسها بتفضل زي أماديوس.'); }
+  if (entry === 'SIMTEACHOFF'){ TEACH_MODE = false; return ok('TEACHING MODE OFF', 'الشرح اتقفل. الشاشة زي أماديوس بالظبط، والرسائل بأكوادها بس.'); }
+  if (entry === 'SIMTEACH'){ return ok('TEACHING MODE ' + (TEACH_MODE ? 'ON' : 'OFF'), 'SIMTEACHON يشغّل الشرح، SIMTEACHOFF يقفله.'); }
+  return null;
+}
+
+</script>
+<script>
 /* js/engine.js */
 /* ------------------------------------------------------------------
    محرك الأوامر — الجزء الأول: الحالة، التوجيه، والتوفر/البيع/الحجز
@@ -1851,8 +2098,16 @@ function ev(type, data){ Sim.log.push({ type, at: Date.now(), data: data || {} }
 
 function ok(out, explain){ return { out: out || '', cls:'', explain: explain || '' }; }
 function good(out, explain){ return { out: out || '', cls:'ok', explain: explain || '' }; }
-function bad(out, explain){ return { out: out || '', cls:'err', explain: explain || '' }; }
-function warn(out, explain){ return { out: out || '', cls:'warn', explain: explain || '' }; }
+/* كل رسالة خطأ بتتطبع بنصها الثابت من js/errors.js، والشرح العربي بيتخزن
+   في explain ومابيتعرضش غير في وضع التدريب (SIMTEACHON). */
+function bad(out, explain){
+  const code = out || '';
+  return { out: errText(code), cls:'err', explain: errTeach(code, explain) };
+}
+function warn(out, explain){
+  const code = out || '';
+  return { out: errText(code), cls:'warn', explain: errTeach(code, explain) };
+}
 
 function noPnr(){ return bad('NO PNR IN AAA', 'مفيش حجز مفتوح في الشاشة. لو الحجز محفوظ، اكتب RT والريسورد لوكيتر بتاعه (6 حروف) عشان تفتحه من جديد.'); }
 
@@ -2488,15 +2743,36 @@ function cmdFQA(entry){
 }
 
 /* ---------------- FQD : عرض أسعار المسار ---------------- */
-function fqdAirlineGrid(){
-  const base = ['AF','AA','AC','AZ','BA','BD','BR','BX','CA','CI','CX','CZ','DL','EK','ET','EW','EY','FZ','GA','GF','HU','IB','IT','JL','KE','KL','KU','LA','LH','LX','LY','MH','MS','MU','NH','NZ','OS','PR','QF','QR','RJ','SK','SN','SQ','SU','SV','TG','TK','TU','UA','UL','UX','VN','WB','WY','W6','3U','6E','9W','XY','YZ','ZS','0B','1A','2B','3K','4U','5J','6X','7W','8D','9B'];
-  const uniq = base.filter((c, i) => base.indexOf(c) === i).slice(0, 80);
+/* كاريرز السوق: اللي بيطير مباشر على المسار، وبعده اللي بيطير من المصدر
+   لأي مكان وبيوصل للمقصد كمان (ترانزيت) — كله من بيانات المحاكي نفسها. */
+function fqdMarketCarriers(org, dst){
+  const direct = [];
+  ((typeof ROUTES !== 'undefined' && ROUTES[org + dst]) || []).forEach(f => {
+    if (direct.indexOf(f.al) < 0) direct.push(f.al);
+  });
+  const fromOrg = {}, toDst = {};
+  if (typeof ROUTES !== 'undefined'){
+    Object.keys(ROUTES).forEach(k => {
+      ROUTES[k].forEach(f => {
+        if (k.slice(0, 3) === org) fromOrg[f.al] = true;
+        if (k.slice(3, 6) === dst) toDst[f.al] = true;
+      });
+    });
+  }
+  const conn = Object.keys(fromOrg).filter(al => toDst[al] && direct.indexOf(al) < 0);
+  return direct.concat(conn);
+}
+
+/* شبكة FQD: خمس أكواد في السطر، كل سطر خمس خانات */
+function fqdAirlineGrid(org, dst){
+  const codes = fqdMarketCarriers(org, dst);
   const L = [];
   const cols = 5;
-  for (let i = 0; i < uniq.length; i += cols){
-    const row = uniq.slice(i, i + cols).map(c => String(c).padEnd(3)).join(' ');
+  for (let i = 0; i < codes.length; i += cols){
+    const row = codes.slice(i, i + cols).map(c => String(c).padEnd(3)).join(' ');
     L.push(row + (i === 0 ? ''.padEnd(18) + 'TAX MAY APPLY' : ''));
   }
+  if (!codes.length) L.push('NO CARRIER SERVES THIS MARKET IN THIS DATA');
   L.push(''.padEnd(20) + 'SURCHG MAY APPLY-CK RULE');
   return L;
 }
@@ -2509,19 +2785,22 @@ function cmdFQD(entry){
   const dt = m[3] ? parseDateOrNull(m[3]) : simNow();
   const fare = fareFor(org, dst, 'Y');
   const cls = ['Y','B','M','K','Q'];
-  const grid = (typeof fqdAirlineGrid === 'function') ? fqdAirlineGrid() : [];
+  const grid = (typeof fqdAirlineGrid === 'function') ? fqdAirlineGrid(org, dst) : [];
   const roe = (typeof RATES !== 'undefined' && RATES[fare.currency]) ? RATES[fare.currency].r.toFixed(6) : '1.000000';
+  /* TPM = الميل الفعلي بين المطارين؛ MPM = حد أقصى عادي حوالي 20% فوقه */
+  const tpm = (typeof routeMiles === 'function') ? routeMiles(org, dst) : 0;
+  const mpm = tpm ? (Math.ceil(tpm * 1.2 / 5) * 5) : 0;
   const lines = grid.concat([
     'ROE ' + roe + ' UP TO 10.00 ' + fare.currency,
     (dt ? yymmdd(dt) : '') + '**' + (dt ? yymmdd(dt) : '') + '/' + org.slice(0, 2) + ' ' + org + dst +
-      '/NSP;EH/TPM   273/MPM   327',
+      '/NSP;EH/TPM ' + String(tpm).padStart(5) + '/MPM ' + String(mpm).padStart(5),
     'LN FARE BASIS    OW   ' + fare.currency + '  RT   B PEN  DATES/DAYS   AP MIN MAX R'
   ]);
   const rows = [];
-  const carrierCols = ['AF','BA','LH','MS','EK','QR','TK','SV','KL','IB','AZ','LX','OS','SN','UA','AA'];
+  const carrierCols = fqdMarketCarriers(org, dst).slice(0, 8);
   cls.forEach((c, i) => {
     const f = fareFor(org, dst, c);
-    const carriers = carrierCols.slice(0, 8).map((cc, j) => (i + j) % 3 === 0 ? cc : cc).join(' ');
+    const carriers = carrierCols.join(' ');
     const line = String(i+1).padStart(2,'0') + ' ' + f.basis.padEnd(12) + String(Math.round(f.base/2)).padStart(6) + '  ' +
       String(f.base).padStart(7) + '  ' + c + (f.refundable ? '  +  ' : ' NRF ') + '   -     -   + -  -   -   R' +
       '  ' + carriers;
@@ -2716,6 +2995,10 @@ function runEntry(raw){
   let m;
   if (Sim.pnr && !Sim.pnr.names.length && !Sim.pnr.segments.length && Sim.lastLocator && Sim.saved && Sim.saved[Sim.lastLocator]){
     Sim.pnr = Sim.saved[Sim.lastLocator];
+  }
+  if (typeof teachEntry === 'function'){
+    const t = teachEntry(entry);
+    if (t) return t;
   }
   if (typeof atcEntry === 'function'){
     const a = atcEntry(entry);
@@ -5012,6 +5295,10 @@ function runIn(area, command){
   catch (e){ res = { out: 'SYSTEM ERROR', cls: 'err' }; }
   if (res && res.recall !== undefined){ fillPrompt(area, res.recall, res.recall.length); }
   if (res && res.out) print(area, res.out, res.cls || '');
+  if (res && res.explain && typeof TEACH_MODE !== 'undefined' && TEACH_MODE){
+    const rt = document.getElementById('rec-text');
+    if (rt) rt.textContent = res.explain;
+  }
   printTRN(area);
   setDisplayType(command, res);
   setBusy(false);
