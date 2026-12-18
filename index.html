@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 84 -->
+<!-- AMADEUS-SIM BUILD 85 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6283,6 +6283,8 @@ function cmdTTP(entry){
     { text: 'FP ' + (P.fopLine || 'CASH') },
     { text: 'FV PAX ' + s.al }
   ]));
+  /* نسجّل مستند التذكرة بدري، عشان يفضل معروض بـ TWD حتى لو الـTST اتشال بعد تغيير تاريخ */
+  if (typeof ticketOf === 'function'){ P.eticket = null; ticketOf(P); }
   const still = names.map((_, i) => i + 1).filter(i => !P.issuedPax[i]);
   P.ticketComplete = still.length === 0;
   const issuedNow = targets.map(i => 'P' + i + ' ' + P.issuedPax[i]).join(' / ');
@@ -6311,7 +6313,7 @@ function cmdXE(entry){
   const kinds = new Set(targets.map(t => t.kind));
   if (kinds.size > 1) return bad('INVALID FORMAT', 'مينفعش تلغي عناصر من أنواع مختلفة في نفس الأمر. العناصر اللي بتتلغي مع بعض لازم تكون من نفس النوع (سيجمنتس مع بعض، ملاحظات مع بعض).');
   const kind = targets[0].kind;
-  if (kind === 'seg' && Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'مينفعش تغير خط السفر بعد إصدار التذكرة. المسار الصح هو void أو reissue، مش XE.');
+
   if (kind === 'name' && Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'الاسم مينفعش يتلغي بعد إصدار التذكرة. (الرسالة دي غير مؤكدة من التوثيق — اتأكد من HE XE في الشاشة الحقيقية.)');
   if (kind === 'fare') return bad('INVALID - TICKET RECORD', 'عنصر التذكرة (FA) مينفعش يتلغي بعد الإصدار. لو محتاج تلغي التذكرة نفسها ده مسار refund/reissue مش موجود في النسخة دي.');
 
@@ -6350,12 +6352,11 @@ function cmdSB(entry){
 /* ---------------- XI : إلغاء كل خطوط السفر ---------------- */
 function cmdXI(entry){
   if (!Sim.pnr) return noPnr();
-  if (Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'مينفعش تلغي كل خطوط السفر بعد الإصدار. المسار الصح void/reissue.');
   const n = Sim.pnr.segments.length;
   Sim.pnr.segments = [];
   Sim.pnr.tst = null;
   ev('XI', { removed: n });
-  return ok(Sim.pnr.display(), 'كل سيجمنتس السفر اتشالت من الحجز. باقي العناصر (الاسم، الاتصال، الملاحظات) زي ما هي — امسحها بـ XE لو مش محتاجها.');
+  return ok(Sim.pnr.display(), 'كل سيجمنتس السفر اتشالت من الحجز. باقي العناصر (الاسم، الاتصال، الملاحظات) زي ما هي — امسحها بـ XE لو مش محتاجها. لو الحجز مصدر، التذكرة القديمة بتفضل على الحجز لحد ما تعمل إعادة إصدار (ATC) أو استرداد.');
 }
 
 /* ---------------- RM / RC ---------------- */
@@ -6380,9 +6381,6 @@ function segByElement(P, n){
 
 function cmdStatus(entry, m){
   if (!Sim.pnr) return noPnr();
-  /* بعد الإصدار خط السفر مقفول: تغيير حالة سيجمنت بيخلي التذكرة بدون قطاعات */
-  if (Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR',
-    'حالة السيجمنت مينفعش تتغير بعد إصدار التذكرة. التغيير بعد الإصدار بيمشي على إعادة الإصدار (Amadeus Ticket Changer) أو void، مش بتغيير الحالة.');
   const n = parseInt(m[1], 10);
   const s = segByElement(Sim.pnr, n);
   if (!s) return bad('SEGMENT DOES NOT EXIST', 'مفيش سيجمنت بالرقم ده في الحجز. الأرقام هي نفس أرقام RT.');
@@ -7099,9 +7097,9 @@ function ticketOf(P, onlyNum){
 }
 
 function couponLine(c){
-  return c.n + ' O' + c.org + ' ' + c.al + ' ' + String(c.flt).padEnd(4) + ' ' + c.cls + ' ' +
+  return c.n + ' ' + (c.status || 'O') + c.org + ' ' + c.al + ' ' + String(c.flt).padEnd(4) + ' ' + c.cls + ' ' +
     c.dt + String(c.dep || '').replace(':', '') + ' OK ' + String(c.basis).padEnd(9) + '  ' +
-    c.status + ' ' + c.dt + c.dt + ' ' + c.bag;
+    (c.status || 'O') + ' ' + c.dt + c.dt + ' ' + c.bag;
 }
 
 function tktBlock(tk,recordLocator){
@@ -7121,7 +7119,7 @@ function tktBlock(tk,recordLocator){
   tk.coupons.forEach(c => {
     const dt = (typeof parseDDMMM === 'function') ? parseDDMMM(c.dt) : null;
     const dow = dt ? DOW[(dowNum(dt) - 1 + 7) % 7] : '';
-    L.push(c.n + ' O' + c.org + ' ' + c.al + ' ' + String(c.flt).padEnd(4) + ' ' + c.cls + ' ' +
+    L.push(c.n + ' ' + (c.status || 'O') + c.org + ' ' + c.al + ' ' + String(c.flt).padEnd(4) + ' ' + c.cls + ' ' +
       c.dt + String(c.dep || '').replace(':', '') + ' OK NJR2R1RI  ' + dow);
   });
   L.push((cN.dst || ''));
@@ -7359,6 +7357,7 @@ function issueExchange(P, ending){
   nt.coupons.forEach(c => { c.basis = t.fare.basis; });
   P.eticket = nt;
   P.ticketed = true;
+  if (typeof ticketOf === 'function') ticketOf(P);
   P.exchangeEnding = ending;
   /* الـTST اتحوّل لتذكرة فعلًا: مينفعش TTP تاني يصدر تبادل جديد منه */
   if (t) t.exchanged = true;
@@ -7837,8 +7836,20 @@ function cmdTRDC(entry, P){
   const tk = (hit && hit.tk) || ticketOf(P, number);
   if (!tk) return notAvail('الرقم ' + number + ' مش تذكرة إلكترونية صادرة في المحاكي.');
   if (tk.voided) return notAvail('التذكرة ' + tk.num + ' ملغية بالفعل.');
-  if (tk.refunded || (Array.isArray(tk.coupons) && tk.coupons.length && tk.coupons.every(c => c.status === 'R')))
-    return notAvail('التذكرة ' + tk.num + ' اتعملها استرداد — الـvoid بيتم قبل الاسترداد مش بعده.');
+  /* كوبون حالته R = استرداد اتعمل في نفس اليوم: TRDC هو اللي بيلغيه */
+  const refunded = tk.refunded || (Array.isArray(tk.coupons) && tk.coupons.length && tk.coupons.every(c => c.status === 'R'));
+  if (refunded){
+    (tk.coupons || []).forEach(c => { c.status = 'O'; });
+    tk.refunded = false;
+    if (P.refund && String(P.refund.doc) === String(tk.num)) P.refund = null;
+    if (P.fareLines) P.fareLines.forEach(l => {
+      if (String(l.text || '').indexOf(number) >= 0) l.text = String(l.text).replace('/ER', '/ET');
+    });
+    ev('TRDC', { doc: tk.num, refund: true });
+    return ok('OK - DOCUMENT(S) CANCELLED',
+      'الاسترداد اللي اتعمل على التذكرة ' + tk.num + ' في نفس اليوم اتلغى: الكوبونات رجعت O وخط FA رجع ET. ' +
+      'بعد نهاية يوم البيع مينفعش يتلغي — تراجع HEETTyy مع شركة الطيران.');
+  }
 
   tk.voided = true;
   (tk.coupons || []).forEach(c => { c.status = 'V'; });
