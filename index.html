@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 85 -->
+<!-- AMADEUS-SIM BUILD 86 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -2956,6 +2956,8 @@ class PNR {
     this.ssrs = [];
     this.receivedFrom = '';
     this.history = [];
+    this.changes = [];      // تغييرات الحجز بترتيبها: {seq, code, text}
+    this.histSeq = 0;
     this.splitLink = null;
     this.locator = null;
     this.saved = false;
@@ -2979,6 +2981,13 @@ class PNR {
     this.extraLines = [];  // سطور عناصر إضافية (AI/RC) بتتعرض في الآخر        // عنصر FP زي ما بيظهر في الحجز: CASH · CCVI************2226/1210
     this.fmLine = null;
     this.createdAt = null;
+  }
+
+  /* سطر في تاريخ الحجز: كل تغيير بياخد رقم تسلسلي حقيقي زي RH في أماديوس */
+  logChange(code, text){
+    this.histSeq = (this.histSeq || 0) + 1;
+    if (!this.changes) this.changes = [];
+    this.changes.push({ seq: this.histSeq, code, text: String(text || '').replace(/\s+/g, ' ').trim(), at: (typeof simNow === 'function' ? simNow() : new Date()) });
   }
 
   isEmpty(){
@@ -3027,6 +3036,7 @@ class PNR {
   }
 
   segmentLine(seg, num){
+    if (seg.arnk) return numCol(num) + '  ARNK ' + seg.org + seg.dst;
     const dt = seg.dt instanceof Date ? seg.dt : parseDDMMM(seg.dt);
     const dateTxt = dt ? ddmmm(dt) : String(seg.dt || '');
     const dow = dt ? dowNum(dt) : 1;
@@ -5334,6 +5344,7 @@ function cmdSS(entry){
     });
     ev('SS', { mode:'long', al:f.al, flt:f.flt, cls:m[3], org:m[5], dst:m[6], pax:n });
     const seg = Sim.pnr.segments[Sim.pnr.segments.length - 1];
+    Sim.pnr.logChange('OS', (seg.al + ' ' + seg.flt + ' ' + seg.cls + ' ' + ddmmm(seg.dt) + ' ' + seg.org + seg.dst).trim());
     return ok(((Sim.pnr && Sim.pnr.rpLine) ? Sim.pnr.rpLine(Sim.pnr.locator) : 'RP/' + OFFICE + '/') + '\n' + sellEcho(seg, Sim.pnr.segments.length + Sim.pnr.names.length) + '\n     SEE RTSVC');
   }
 
@@ -5364,11 +5375,40 @@ function cmdSS(entry){
       x.org === seg.org && x.dst === seg.dst && String(ddmmm(x.dt)) === String(ddmmm(seg.dt))).length;
     if (dupBefore) return bad('FLIGHT ALREADY IN ITINERARY', 'الرحلة دي موجودة بالفعل في نفس اليوم على نفس المسار. الحجز ما اتغيرش.');
     Sim.pnr.addSegment(seg);
+    Sim.pnr.logChange('OS', (seg.al + ' ' + seg.flt + ' ' + cls + ' ' + ddmmm(seg.dt) + ' ' + seg.org + seg.dst).trim());
     if (!m[4]) row.seats[cls] -= pax;
     ev('SS', {mode:'short', al:seg.al, flt:seg.flt, cls, org:seg.org, dst:seg.dst, pax});
     out.push(sellEcho(seg, Sim.pnr.segments.length + Sim.pnr.names.length), '     SEE RTSVC');
   }
   return ok(out.join('\n'));
+}
+
+/* ---------------- SI : سيجمنت سطحي (ARNK) ----------------
+   المصدر: SIARNK في قائمة الإدخالات الشائعة (Reservations essentials).
+   السيجمنت السطحي مش رحلة: مالوش شركة ولا سعر ولا كوبون، بس بيفضل في خط السفر. */
+function cmdSI(entry){
+  if (!Sim.pnr) return noPnr();
+  const P = Sim.pnr;
+  let org = null, dst = null;
+  const m = /^SI\s*([A-Z]{3})([A-Z]{3})$/.exec(entry);
+  if (m){ org = m[1]; dst = m[2]; }
+  else if (/^SI\s*ARNK$/.test(entry)){
+    const air = P.segments.filter(x => !x.arnk);
+    if (air.length < 2) return bad('CHECK FORMAT',
+      'SIARNK لوحده بياخد المدن من سيجمنتين حواليه. لو مفيش، اكتب المدن صريح: SI<من><إلى> زي SICAIDXB.');
+    org = air[air.length - 2].dst;
+    dst = air[air.length - 1].org;
+  } else return bad('CHECK FORMAT',
+    'السيجمنت السطحي: SIARNK (بين آخر سيجمنتين) أو SI<من><إلى> زي SICAIDXB.');
+
+  if (org === dst) return bad('INVALID CITY PAIR', 'السيجمنت السطحي لازم يكون بين مدينتين مختلفتين.');
+  if (!AIRPORTS[org] || !AIRPORTS[dst]) return bad('INVALID CITY/AIRPORT CODE', 'الكود مش في قاعدة المحاكي: ' + Object.keys(AIRPORTS).join(' '));
+  P.segments.push({ arnk: true, org, dst, status: 'HK', pax: Math.max(1, P.paxCount()) });
+  if (P.tst) P.tst = null;
+  ev('SI', { org, dst });
+  return ok(P.display(),
+    'السيجمنت السطحي (ARNK) معناه إن العميل بيتحرك بين المدينتين بنفسه — مش رحلة. مالوش شركة ولا سعر ولا كوبون، ' +
+    'بس لازم يفضل في خط السفر عشان تواريخ السيجمنتس اللي بعده تبقى مفهومة، وبيتحسب في الـ fare construction كسطح.');
 }
 
 /* ---------------- NM : names ---------------- */
@@ -5400,6 +5440,7 @@ function cmdNM(entry){
     const title = bits.length > 1 ? bits[bits.length - 1] : '';
     const first = bits.slice(0, Math.max(1, bits.length - 1)).join(' ');
     Sim.pnr.names.push({ last, first, title, ptc, dob, inf: null });
+  Sim.pnr.logChange('ON', last + '/' + first + (title ? ' ' + title : ''));
   });
   if (inf){
     Sim.pnr.names.push({ last, first: inf.first, title: '', ptc:'INF', dob: inf.dob, inf: null });
@@ -5542,6 +5583,8 @@ function endTransaction(entry, redisplay){
   });
   /* ERK بيقبل ردود الشركة وبيشيل السيجمنتس غير المؤكدة — بس مش على حجز مصدر */
   const changes = (entry.endsWith('K') && !Sim.pnr.ticketed) ? acceptPnrAdvice(Sim.pnr) : [];
+  /* أول حفظ: التكوين الأول بياخد الأرقام من 001، وبعده أي تغيير بيكمل من الرقم اللي بعده */
+  if (original){ Sim.pnr.changes = []; Sim.pnr.histSeq = original.length; }
   /* نهاية الترانزاكشن بتحوّل حالات الشاشة لحالات الحجز: DK→HK، DW→HL، DN→HN */
   const afterEnd = { DK:'HK', DW:'HL', DN:'HN' };
   for (const seg of Sim.pnr.segments) if (afterEnd[seg.status]) seg.status = afterEnd[seg.status];
@@ -5794,6 +5837,7 @@ function fxAmount(v, from, to){
   return Math.round(v / a.r * b.r * 100) / 100;
 }
 function itineraryFare(segments){
+  segments = segments.filter(sg => !sg.arnk);
   const comps = [];
   for (let i = 0; i < segments.length; ){
     const a = segments[i], b = segments[i + 1];
@@ -5875,7 +5919,7 @@ function pricePnr(entry, withTst){
   L.push('LAST TKT DTE ' + lastTktDate() + ' LT in POS');
   L.push('-'.repeat(60));
   L.push('     AL FLGT  BK T DATE  TIME  FARE BASIS      NVB  NVA   BG');
-  Sim.pnr.segments.forEach(sg => {
+  Sim.pnr.segments.filter(sg => !sg.arnk).forEach(sg => {
     L.push(' ' + sg.org);
     L.push(' ' + sg.dst + ' ' + (sg.al + ' ' + sg.flt).padEnd(6) + ' ' + sg.cls + '  ' + sg.cls + ' ' +
       ddmmm(sg.dt) + ' ' + sg.dep + '  ' + fare.basis.padEnd(15) + ddmmm(sg.dt) + ' ' + fare.bag);
@@ -5919,7 +5963,7 @@ function pricePnr(entry, withTst){
   const tst = {
     number: 'TST00001', created: ddmmm(simNow()), pricingEntry: withTst ? 'FXP' : 'FXX',
     lastTkt: lastTktDate(), od: s.org + Sim.pnr.segments[Sim.pnr.segments.length-1].dst,
-    fare: tstFare, pax, total, currency: cur, segments: Sim.pnr.segments.slice(),
+    fare: tstFare, pax, total, currency: cur, segments: Sim.pnr.segments.filter(sg => !sg.arnk),
     ptcs: ptcGroups.map(g => g.ptc), amounts, ptc: ptcOne, construction: itf.construction
   };
   if (withTst){
@@ -6249,11 +6293,13 @@ function cmdTTP(entry){
   if (segPax !== paxN) return bad('NAMES/NUMBER UNEQUAL', 'عدد المقاعد على السيجمنت ' + segPax + ' وعدد الأسماء ' + paxN + '. لازم يتساووا قبل الإصدار.');
 
   const t = P.tst;
-  const s = P.segments[0];
+  const air = P.segments.filter(sg => !sg.arnk);
+  if (!air.length) return bad('NO AIR SEGMENTS', 'مفيش سيجمنت رحلة على الحجز — السيجمنت السطحي لوحده مابيتذاكرش.');
+  const s = air[0];
   const prefix = TKT_PREFIX[s.al] || '000';
   const now = simNow();
   const dateTok = ddmmm(now) + String(now.getFullYear()).slice(2);
-  const segEls = P.numbered().filter(e => e.kind === 'seg').map(e => e.num);
+  const segEls = P.numbered().filter(e => e.kind === 'seg' && !e.ref.arnk).map(e => e.num);
   const chosen = opt.segs.length ? opt.segs : segEls;
   const badSeg = chosen.find(n => segEls.indexOf(n) < 0);
   if (badSeg) return bad('CHECK SEGMENT ENTRY', 'مفيش سيجمنت بالرقم ' + badSeg + '. أرقام السيجمنتات هي نفس أرقام RT.');
@@ -6317,7 +6363,8 @@ function cmdXE(entry){
   if (kind === 'name' && Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'الاسم مينفعش يتلغي بعد إصدار التذكرة. (الرسالة دي غير مؤكدة من التوثيق — اتأكد من HE XE في الشاشة الحقيقية.)');
   if (kind === 'fare') return bad('INVALID - TICKET RECORD', 'عنصر التذكرة (FA) مينفعش يتلغي بعد الإصدار. لو محتاج تلغي التذكرة نفسها ده مسار refund/reissue مش موجود في النسخة دي.');
 
-  targets.sort((a,b) => b.num - a.num).forEach(t => {
+  targets.slice().sort((a,b) => b.num - a.num).forEach(t => {
+    Sim.pnr.logChange('XS', String((t.ref && (t.ref.text || (t.ref.last ? t.ref.last + '/' + t.ref.first : t.ref.org + t.ref.dst))) || ''));
     if (kind === 'seg') Sim.pnr.segments.splice(Sim.pnr.segments.indexOf(t.ref), 1);
     else if (kind === 'name') Sim.pnr.names.splice(Sim.pnr.names.indexOf(t.ref), 1);
     else if (kind === 'ap') Sim.pnr.contacts.splice(Sim.pnr.contacts.indexOf(t.ref), 1);
@@ -6343,6 +6390,7 @@ function cmdSB(entry){
   const s = segByElement(Sim.pnr, el);
   if (!s) return bad('SEGMENT DOES NOT EXIST', 'مفيش سيجمنت بالرقم ده. الأرقام هي نفس أرقام RT.');
   s.dt = dt;
+  Sim.pnr.logChange('CS', (s.al + ' ' + s.flt + ' ' + s.org + s.dst + ' ' + ddmmm(dt)).trim());
   if (Sim.pnr.tst) Sim.pnr.tst = null;
   ev('SB', { seg: el, date: yymmdd(dt) });
   return ok(Sim.pnr.display(),
@@ -6365,6 +6413,7 @@ function cmdRM(entry, confidential){
   const m = /^R[MC]\s*(.+)$/.exec(entry);
   if (!m) return bad('INVALID FORMAT', 'RM أو RC وبعدهم نص الملاحظة.');
   Sim.pnr.remarks.push({ text: m[1].toUpperCase(), confidential: !!confidential });
+  Sim.pnr.logChange('RM', m[1].toUpperCase());
   ev('RM', { confidential: !!confidential });
   return ok(Sim.pnr.display(), confidential
     ? 'RC ملاحظة سرية — بتظهر للمكتب بس، مش بتتبعت لشركة الطيران.'
@@ -6384,6 +6433,7 @@ function cmdStatus(entry, m){
   const n = parseInt(m[1], 10);
   const s = segByElement(Sim.pnr, n);
   if (!s) return bad('SEGMENT DOES NOT EXIST', 'مفيش سيجمنت بالرقم ده في الحجز. الأرقام هي نفس أرقام RT.');
+  Sim.pnr.logChange('CS', (s.al + ' ' + s.flt + ' ' + s.org + s.dst + ' ' + s.status + '/' + m[2]).trim());
   s.status = m[2];
   ev('STATUS', { seg: n, status: m[2] });
   return ok(Sim.pnr.display(), 'حالة السيجمنت بقت ' + m[2] + '. HK مؤكد، HL قائمة انتظار، UC غير مؤكد، UN غير ممكن، NO مرفوض.');
@@ -6528,6 +6578,7 @@ function runEntry(raw){
   }
   m = /^DO([1-9]\d?)$/.exec(entry);
   if (m) return cmdFlightInfo(Number(m[1]));
+  if (/^SI/.test(entry)) return cmdSI(entry);
   if (/^SS/.test(entry)) return cmdSS(entry);
   if (/^NM/.test(entry)) return cmdNM(entry);
   if (/^AP/.test(entry)) return cmdAP(entry);
@@ -7072,7 +7123,7 @@ function ticketOf(P, onlyNum){
   const rec = (P.tickets || []).find(x => normalizeTicketNumber(x.num) === normalizeTicketNumber(num)) || null;
   const segRefs = (rec && rec.segs && rec.segs.length)
     ? P.numbered().filter(e => e.kind === 'seg' && rec.segs.indexOf(e.num) >= 0).map(e => e.ref)
-    : P.segments;
+    : P.segments.filter(sg => !sg.arnk);
   const perPax = rec && rec.amount != null ? rec.amount : t.total;
   P.eticket = {
     num: num, airline: num.slice(0, 3),
@@ -8040,6 +8091,7 @@ function cmdSR(entry, P){
   const shown = 'SSR ' + code + ' ' + airline + ' ' + status + count +
     (text ? joiner + text.toUpperCase() : '') + (seg ? '/S' + seg : '') + (pax ? '/P' + pax : '');
   P.ssrs.push({ text: shown });
+  if (typeof P.logChange === 'function') P.logChange('SR', shown);
   P.saved = P.saved;
   return ok(shown,
     'الـ SSR اتسجل على الحجز بانتظار رد الشركة (' + status + '). ' + (deferred ? 'استخدمت SR* فالنظام حط YY وهيوزّعها على السيجمنتس آخر الحجز. ' : '') +
@@ -8530,18 +8582,35 @@ function cmdPnrHistory(entry,p){
   if (!p || !p.saved || !p.locator) return noPnr();
   const group={RHA:'air',RHG:'ssr'}[entry];
   const out=[entry,p.rpLine(p.locator)];
-  const origCode={name:'ON',air:'OS',ssr:'OR',contact:'OP',ticketing:'OT'};
-  const inc=name=>!group || group===name;
-  for (const [i,tx] of p.history.entries()){
-    const n=String(i).padStart(3,'0');
-    for (const el of (tx.original || [])) if (inc(el.kind)) out.push(`    ${n} ${origCode[el.kind]}/${el.label}`);
-    for (const el of tx.changes) if (inc(el.kind)) {
-      const code=el.removed ? (el.kind==='ssr'?'SX':'XS') : 'CS';
-      const changed=el.removed ? el.previous : `${el.previous}/${el.current}`;
-      out.push(`    ${n} ${code}/${el.label} ${changed}`);
-    }
-    if (tx.receivedFrom) out.push(`    ${n} RF-${tx.receivedFrom} DS ${ddmmm(tx.at)}`);
+  /* التكوين الأول للحجز بياخد الأرقام من 001، وبعده كل تغيير برقمه الحقيقي */
+  const first=p.history[0];
+  if (first && first.original){
+    const origCode={name:'ON',air:'OS',ssr:'OR',contact:'OP',ticketing:'OT'};
+    first.original.forEach((el,i)=>{
+      if (group && el.kind!==group) return;
+      out.push(`    ${String(i+1).padStart(3,'0')} ${origCode[el.kind]||'XX'}/${el.label}`);
+    });
   }
+  const kinds={ON:'name',OS:'air',XS:'air',CS:'air',RM:'air',SR:'ssr',XS_S:'ssr',OP:'air',OT:'air'};
+  let seq = (p.changes||[]).reduce((a,c)=>Math.max(a,c.seq||0), (first && first.original ? first.original.length : 0));
+  (p.changes||[]).forEach(ch=>{
+    if (group && (kinds[ch.code]||'air')!==group) return;
+    out.push(`    ${String(ch.seq).padStart(3,'0')} ${ch.code}/${ch.text}`);
+  });
+  /* ردود الشركة اللي اتقبلت في نهاية الترانزاكشن (تأكيد/إلغاء سيجمنت أو SSR) */
+  (p.history||[]).forEach(tx=>{
+    (tx.changes||[]).forEach(el=>{
+      if (group && el.kind!==group) return;
+      const code = el.removed ? (el.kind==='ssr'?'SX':'XS') : 'CS';
+      const changed = el.removed ? el.previous : `${el.previous}/${el.current}`;
+      seq += 1;
+      out.push(`    ${String(seq).padStart(3,'0')} ${code}/${el.label} ${changed}`);
+    });
+    if (tx.receivedFrom && !group){
+      seq += 1;
+      out.push(`    ${String(seq).padStart(3,'0')} RF-${tx.receivedFrom} DS ${ddmmm(tx.at)}`);
+    }
+  });
   return ok(out.join('\n'));
 }
 
