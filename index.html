@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 81 -->
+<!-- AMADEUS-SIM BUILD 82 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5309,6 +5309,9 @@ function cmdSS(entry){
     const f = rows.find(r => r.al === m[1] && Number(r.flt) === Number(m[2]));
     if (!f) return bad('FLIGHT SEGMENT NOT FOUND', '');
     const n = parseInt(m[8], 10);
+    const dupLong = Sim.pnr.segments.some(x => x.al === f.al && String(x.flt) === String(f.flt) &&
+      x.org === m[5] && x.dst === m[6] && String(ddmmm(x.dt)) === String(ddmmm(dt)));
+    if (dupLong) return bad('FLIGHT ALREADY IN ITINERARY', 'الرحلة دي موجودة بالفعل في نفس اليوم على نفس المسار. الحجز ما اتغيرش.');
     Sim.pnr.addSegment({
       al: f.al, flt: f.flt, cls: m[3], dt, org: m[5], dst: m[6],
       status: m[7] ? 'DW' : 'DK', pax: n, term: f.term, dep: f.dep, arr: f.arr,
@@ -5316,10 +5319,7 @@ function cmdSS(entry){
     });
     ev('SS', { mode:'long', al:f.al, flt:f.flt, cls:m[3], org:m[5], dst:m[6], pax:n });
     const seg = Sim.pnr.segments[Sim.pnr.segments.length - 1];
-    const dup = Sim.pnr.segments.filter(x => x !== seg && x.al === seg.al && String(x.flt) === String(seg.flt) &&
-      x.org === seg.org && x.dst === seg.dst && String(ddmmm(x.dt)) === String(ddmmm(seg.dt))).length;
-    return ok(((Sim.pnr && Sim.pnr.rpLine) ? Sim.pnr.rpLine(Sim.pnr.locator) : 'RP/' + OFFICE + '/') + '\n' + sellEcho(seg, Sim.pnr.segments.length + Sim.pnr.names.length) + '\n     SEE RTSVC' +
-      (dup ? '\n79 FLIGHT ALREADY IN ITINERARY' : ''));
+    return ok(((Sim.pnr && Sim.pnr.rpLine) ? Sim.pnr.rpLine(Sim.pnr.locator) : 'RP/' + OFFICE + '/') + '\n' + sellEcho(seg, Sim.pnr.segments.length + Sim.pnr.names.length) + '\n     SEE RTSVC');
   }
 
   /* Short sell from availability, including a two-leg outbound/return sell. */
@@ -5347,11 +5347,11 @@ function cmdSS(entry){
       arr:row.arr, arrNext:row.arrNext, eqp:row.eqp};
     const dupBefore = Sim.pnr.segments.filter(x => x.al === seg.al && String(x.flt) === String(seg.flt) &&
       x.org === seg.org && x.dst === seg.dst && String(ddmmm(x.dt)) === String(ddmmm(seg.dt))).length;
+    if (dupBefore) return bad('FLIGHT ALREADY IN ITINERARY', 'الرحلة دي موجودة بالفعل في نفس اليوم على نفس المسار. الحجز ما اتغيرش.');
     Sim.pnr.addSegment(seg);
     if (!m[4]) row.seats[cls] -= pax;
     ev('SS', {mode:'short', al:seg.al, flt:seg.flt, cls, org:seg.org, dst:seg.dst, pax});
     out.push(sellEcho(seg, Sim.pnr.segments.length + Sim.pnr.names.length), '     SEE RTSVC');
-    if (dupBefore) out.push('79 FLIGHT ALREADY IN ITINERARY');
   }
   return ok(out.join('\n'));
 }
@@ -5450,9 +5450,9 @@ function cmdAP(entry){
 /* ---------------- TK : ترتيب التذاكر ---------------- */
 function cmdTK(entry){
   if (!Sim.pnr) return noPnr();
-  let m = /^TKOK$/.exec(entry);
+  let m = /^TKOK(\d{1,2}[A-Z]{3})?(?:\/[A-Z0-9]{4,10})?$/.exec(entry);
   if (m){
-    Sim.pnr.ticketing = { type:'OK', date: ddmmm(simNow()) };
+    Sim.pnr.ticketing = { type:'OK', date: m[1] || ddmmm(simNow()) };
     ev('TK', { type:'OK' });
     return ok(Sim.pnr.display(), 'TKOK معناها إن مفيش حد زمني — التذكرة هتتصدر على طول. مناسبة للحجوزات اللي بتتصدر في نفس اليوم.');
   }
@@ -5765,7 +5765,7 @@ function pricePnr(entry, withTst){
   if (!Sim.pnr.segments.length) return bad('NEED NAME/ITINERARY', 'مفيش سيجمنت في الحجز. لازم تحجز رحلة الأول (SS) قبل التسعير.');
   if (!Sim.pnr.names.length) return bad('NEED NAME', 'مفيش اسم في الحجز. أماديوس بيسعّر لكل مسافر، فلازم NM الأول.');
   const exchMode = !!(withTst && Sim.pnr.tst && (Sim.pnr.tst.mode === 'M' || Sim.pnr.tst.mode === 'R'));
-  if (withTst && Sim.pnr.tst && !exchMode) return bad('INVALID - TST EXISTS - DELETE TST', 'في TST موجود بالفعل على الحجز. لو عايز تسعّر من جديد، امسح القديم الأول أو عدّل عليه.');
+  /* FXP بيعيد التسعير ويستبدل الـTST — مش بيرفض */
 
   const s = Sim.pnr.segments[0];
   const fare = fareFor(s.org, s.dst, s.cls);
@@ -6147,6 +6147,7 @@ function cmdXE(entry){
   const kinds = new Set(targets.map(t => t.kind));
   if (kinds.size > 1) return bad('INVALID FORMAT', 'مينفعش تلغي عناصر من أنواع مختلفة في نفس الأمر. العناصر اللي بتتلغي مع بعض لازم تكون من نفس النوع (سيجمنتس مع بعض، ملاحظات مع بعض).');
   const kind = targets[0].kind;
+  if (kind === 'seg' && Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'مينفعش تغير خط السفر بعد إصدار التذكرة. المسار الصح هو void أو reissue، مش XE.');
   if (kind === 'name' && Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'الاسم مينفعش يتلغي بعد إصدار التذكرة. (الرسالة دي غير مؤكدة من التوثيق — اتأكد من HE XE في الشاشة الحقيقية.)');
   if (kind === 'fare') return bad('INVALID - TICKET RECORD', 'عنصر التذكرة (FA) مينفعش يتلغي بعد الإصدار. لو محتاج تلغي التذكرة نفسها ده مسار refund/reissue مش موجود في النسخة دي.');
 
@@ -6172,12 +6173,12 @@ function cmdSB(entry){
   if (!m) return bad('INVALID FORMAT', 'صيغة تغيير التاريخ: SB + التاريخ الجديد + رقم السيجمنت. مثال: SB28DEC2');
   const dt = parseDateOrNull(m[1]);
   if (!dt) return bad('INVALID DATE', 'التاريخ الجديد لازم يكون يوم+شهر وميكونش في الماضي.');
-  const idx = parseInt(m[2], 10) - 1;
-  const s = Sim.pnr.segments[idx];
-  if (!s) return bad('SEGMENT DOES NOT EXIST', 'رقم السيجمنت مش موجود. عندك ' + Sim.pnr.segments.length + ' سيجمنت.');
+  const el = parseInt(m[2], 10);
+  const s = segByElement(Sim.pnr, el);
+  if (!s) return bad('SEGMENT DOES NOT EXIST', 'مفيش سيجمنت بالرقم ده. الأرقام هي نفس أرقام RT.');
   s.dt = dt;
   if (Sim.pnr.tst) Sim.pnr.tst = null;
-  ev('SB', { seg: idx + 1, date: yymmdd(dt) });
+  ev('SB', { seg: el, date: yymmdd(dt) });
   return ok(Sim.pnr.display(),
     'التاريخ اتغير على السيجمنت. في الشغل الحقيقي ده مش تغيير مجاني: التذكرة القديمة بتتعدّل أو تتعاد إصدارها حسب قواعد السعر، وممكن يكون فيها غرامة — اقرا FQN*PE قبل ما تقول للعميل السعر.');
 }
@@ -6185,6 +6186,7 @@ function cmdSB(entry){
 /* ---------------- XI : إلغاء كل خطوط السفر ---------------- */
 function cmdXI(entry){
   if (!Sim.pnr) return noPnr();
+  if (Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'مينفعش تلغي كل خطوط السفر بعد الإصدار. المسار الصح void/reissue.');
   const n = Sim.pnr.segments.length;
   Sim.pnr.segments = [];
   Sim.pnr.tst = null;
@@ -6898,8 +6900,9 @@ function ticketOf(P, onlyNum){
     num: num, airline: num.slice(0, 3),
     coupons: P.segments.map((s, i) => {
       const dt = s.dt instanceof Date ? s.dt : (parseDDMMM(s.dt) || simNow());
+      const prev = (P.eticket && P.eticket.coupons && P.eticket.coupons[i]) ? P.eticket.coupons[i].status : 'O';
       return { n: i + 1, org: s.org, dst: s.dst, al: s.al, flt: s.flt, cls: s.cls,
-               dt: ddmmm(dt), dep: s.dep || '0900', basis: f.basis, bag: f.bag, status: 'O' };
+               dt: ddmmm(dt), dep: s.dep || '0900', basis: f.basis, bag: f.bag, status: prev };
     }),
     base: f.base, taxes: f.taxes.map(x => ({ code: x.code, amount: x.amount, letter: 'X' })),
     taxTotal: f.taxTotal, total: t.total, currency: t.currency, basis: f.basis,
@@ -7428,6 +7431,8 @@ function cmdTRF(entry, P){
   if (cp) opts.penalty = Number(cp[1]);
   if (!tk) return bad('TICKET NOT FOUND',
     'مفيش تذكرة على الحجز ده. الاسترداد محتاج تذكرة: TRF<رقم التذكرة> أو TRF/L<رقم سطر FA>. ولو التذكرة أقدم من 180 يوم لازم تعمل سجل استرداد فاضي بإيدك.');
+  const already = tk.refunded || (Array.isArray(tk.coupons) && tk.coupons.length && tk.coupons.every(c => c.status === 'R'));
+  if (already) return bad('REFUND ALREADY PROCESSED', 'التذكرة دي اتعملها استرداد بالفعل. الكوبونات بقت R، ومينفعش تستردها تاني.');
   if (opts.emd) return bad('EMD REFUND - RECORD SHAPE NOT VERIFIED IN THIS BUILD',
     'استرداد الـ EMD أمره TRF<رقم>/EMD لكن شكل السجل مش موثّق في السبيكة، فمش هيتمثّل هنا بدل ما أألّفه.');
   if (!tk.refundable && !/\/ATC\/INV/.test(raw) && !/WA/.test(raw))
@@ -7527,7 +7532,7 @@ function cmdTRFU(entry, P){
 function processRefund(P, rec, how){
   const tk = P.eticket || P.oldTicket;
   rec.processed = true;
-  if (tk) tk.coupons.forEach(c => { c.status = 'R'; });
+  if (tk){ tk.coupons.forEach(c => { c.status = 'R'; }); tk.refunded = true; }
   if (P.fareLines) P.fareLines.forEach(l => {
     l.text = l.text.replace('/ET', '/ER');
   });
@@ -7543,6 +7548,19 @@ function processRefund(P, rec, how){
     (how === 'ATC' ? 'ATC نفّذ الاسترداد: ' : 'الاسترداد اتنفّذ: ') +
     'خط FA اتحوّل من ET لـ ER، وكل كوبون بقى R، والاسترداد ظهر في تقرير المبيعات (TJQ). ' +
     'الإجمالي المرتجع ' + money(rec.currency, total) + '.');
+}
+
+function cmdTRV(entry, P){
+  const tk = P ? (P.eticket || P.oldTicket) : null;
+  if (!tk) return bad('TICKET NOT FOUND', 'مفيش تذكرة على الحجز ده. الـvoid بيتم على تذكرة صادرة.');
+  if (tk.refunded) return bad('REFUND ALREADY PROCESSED', 'التذكرة اتعملها استرداد — مش ممكن تتلغي بـ TRV.');
+  if (tk.voided) return bad('TICKET ALREADY VOIDED', 'التذكرة ملغية بالفعل.');
+  tk.voided = true;
+  tk.coupons.forEach(c => { c.status = 'V'; });
+  if (P.fareLines) P.fareLines.forEach(l => { l.text = String(l.text).replace('/ET', '/VT'); });
+  P.voided = { at: simNow(), doc: tk.num };
+  return ok('VOID RECORD\nTKT-' + tk.num + '  STATUS-VOID\nCPN 1-' + tk.coupons.length + '  V',
+    'التذكرة اتلغت (void) في نفس يوم الإصدار: كل الكوبونات بقت V، ورقم التذكرة بيتشال من المبيعات.');
 }
 
 function cmdTRFP(entry, P){
@@ -7741,9 +7759,14 @@ function cmdSR(entry, P){
 
 /* OS<airline> <text> — معلومات بس، الشركة مش بترد */
 function cmdOS(entry){
+  const P = activePnr();
+  if (!P) return noPnr();
   const m = /^OS\s*([A-Z0-9]{2})\s+(.+)$/.exec(entry);
   if (!m) return bad('INVALID FORMAT', 'OS<شركة> <النص> — مثال: OS MS PAX IS VIP');
-  return ok('OS ' + m[1] + ' ' + m[2], 'الـ OSI معلومة للشركة، مش طلب خدمة، ومابيتردش عليها. لو محتاج رد الشركة استخدم SSR.');
+  const text = 'OSI ' + m[1] + ' ' + m[2].trim();
+  if (!P.ssrs.some(row => row.text === text)) P.ssrs.push({ text });
+  ev('OS', { al: m[1] });
+  return ok(P.display(), 'الـ OSI اتسجل على الحجز كعنصر ومعلومات للشركة بس، مش طلب خدمة ومابيتردش عليه. لو محتاج رد الشركة استخدم SSR.');
 }
 
 /* ---------- قائمة المساعدة ---------- */
@@ -7775,7 +7798,7 @@ function ssrEntry(entry){
 /* Training-only APIS and IATA contact fields; never sends data off the page. */
 function trainingContactSsr(entry,p){
   if (!/^SR\s*(?:CTC[MER]|DOC[SOA])/.test(entry)) return null;
-  const m=/^SR\s*(CTCM|CTCE|CTCR|DOCS|DOCO|DOCA)\s*(?:([A-Z0-9]{2})\s*(HK1|NN1)\s*)?-\s*(.+)$/.exec(entry);
+  const m=/^SR\s*(CTCM|CTCE|CTCR|DOCS|DOCO|DOCA)\s*(?:([A-Z0-9]{2})\s*(HK1|NN1)\s*)?-?\s*(.+)$/.exec(entry);
   if (!m) return bad('INVALID FORMAT','Enter the SSR code and a hyphen before its value.');
   if (!p || !p.names.length) return noPnr();
   let body=m[4].trim();
@@ -7812,7 +7835,7 @@ function trainingContactSsr(entry,p){
   } else {
     if (!p.segments.length) return bad('NO AIR SEGMENTS');
     if (p.names.length>1 && !pax) return bad('PASSENGER ASSOCIATION REQUIRED FOR ');
-    const f=body.split('-').map(a=>a.trim());
+    const f=body.split(body.indexOf('/')>=0 ? '/' : '-').map(a=>a.trim());
     const country=x=>/^[A-Z]{2,3}$/.test(x);
     const date=x=>{const d=/^(\d{2})([A-Z]{3})(\d{2})$/.exec(x);if(!d||!MONTHS.includes(d[2]))return false;const mon=MONTHS.indexOf(d[2]);return new Date(Date.UTC(2000+Number(d[3]),mon,Number(d[1]))).getUTCMonth()===mon;};
     const letters=x=>/^[A-Z][A-Z ']*$/.test(x);
@@ -8235,7 +8258,7 @@ function splitInto(p, people){
   const passengers=copy.paxCount();
   for (const s of copy.segments) s.pax=passengers;
   for (const field of ['contacts','remarks','ssrs','extraLines','fareLines']) copy[field]=copy[field].map(associated).filter(Boolean);
-  copy.receivedFrom='';
+  if (!copy.locator) copy.receivedFrom='';
   return copy;
 }
 function splitDisplay(p,type){ return `-${type} PNR-\n`+p.display(); }
