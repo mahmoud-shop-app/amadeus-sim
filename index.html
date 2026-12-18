@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 63 -->
+<!-- AMADEUS-SIM BUILD 65 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -908,6 +908,15 @@ html,body{overflow-x:hidden}
   #cmdrow #booktab{max-width:120px}
   #pagehdr{overflow:hidden}
   #pagehdr .ph-ico svg,#pagehdr .gico svg{width:13px;height:13px}
+}
+
+
+/* ================= شريط الحالة ميغطيش آخر سطر ================= */
+/* مساحة محجوزة في آخر البانة بقدر شريط الحالة، فآخر سطر يطلع فوقه لما تنزل لتحت خالص */
+.screen{padding-bottom:26px}
+@media (max-height: 620px){
+  #statusbar{display:none !important}
+  .screen{padding-bottom:8px}
 }
 
 </style>
@@ -5573,10 +5582,13 @@ function cmdRTTN(){
   if (!Sim.pnr) return noPnr();
   const fa = [...(Sim.pnr.fareLines || []),...(Sim.pnr.manualTickets || [])].filter(l => /^(?:FA|FH[AME]?) /.test(l.text || ''));
   if (!fa.length) return bad('NO TICKET RECORD', 'مفيش أرقام تذاكر على الحجز ده. أرقام التذاكر بتتولد بعد TTP وتظهر في عناصر FA.');
-  const L = [Sim.pnr.rpLine(Sim.pnr.locator)];
-  fa.forEach(l => L.push(l.text));
-  const n = Math.max(1, Sim.pnr.segments.length);
-  if (fa.some(l=>/^FA /.test(l.text || ''))) L.push('601/S1-' + n);
+  /* أرقام التذاكر بس — مش الـPNR كامل */
+  const L = [];
+  fa.forEach(l => {
+    const nums = String(l.text || '').match(/\d{3}-?\d{10}/g) || [];
+    nums.forEach(n => L.push(n.replace(/-/, '-')));
+  });
+  if (!L.length) return bad('NO TICKET RECORD', 'مفيش أرقام تذاكر على الحجز ده.');
   return ok(L.join('\n'),
     'RTTN عرض جزئي: أرقام التذاكر بس من الحجز المفتوح (عناصر FA وFH). من نفس العيلة RTA للقطاعات و RTN للأسماء و RTF لعناصر الأجرة و RTR للريماركس، وينفع تدمجهم زي RTN,A,G.');
 }
@@ -6833,6 +6845,7 @@ function cmdTWD(entry, P){
     selected={tk:P.oldTicket,loc:P.locator};
   } else if (/^L[1-9]\d*$/.test(arg)){
     const row=P.numbered().find(el=>el.num===Number(arg.slice(1)));
+    if (!row) return bad('INVALID LINE NUMBER', 'مفيش عنصر بالرقم ده في الحجز.');
     const number=/^(?:FA|FHE)\s+(?:(?:PAX|INF)\s+)?(\d{3}-?\d{10})(?!\d)/.exec(row?.ref?.text || '');
     if (!number || row.kind!=='fare') return missing();
     selected=exactElectronicTicket(number[1]);
@@ -8990,8 +9003,10 @@ function snapPaneScroll(area){
   if(!s || isPhone()) return;
   const lh=parseFloat(getComputedStyle(s).lineHeight);
   if(!lh) return;
-  const maxAligned=Math.floor((s.scrollHeight-s.clientHeight)/lh)*lh;
-  const y=Math.min(Math.round(s.scrollTop/lh)*lh, Math.max(0,maxAligned));
+  const maxScroll=s.scrollHeight-s.clientHeight;
+  const maxAligned=Math.floor(maxScroll/lh)*lh;
+  /* لو قرب من الآخر، وقّف على الآخر بالظبط — مش على آخر سطر كامل قبل الآخر */
+  const y = (maxScroll - s.scrollTop < lh) ? maxScroll : Math.min(Math.round(s.scrollTop/lh)*lh, Math.max(0,maxAligned));
   if(Math.abs(y-s.scrollTop)>0.6) s.scrollTop=y;
 }
 function fitAllPanes(){
