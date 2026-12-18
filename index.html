@@ -8790,6 +8790,8 @@ function print(area, text, cls){
     area.screen.insertBefore(div, area.pline);
   });
   area.screen.scrollTop = area.screen.scrollHeight;
+  fitPaneColumns(area);
+  snapPaneScroll(area);
   updateStatus();
 }
 
@@ -8856,7 +8858,7 @@ function submit(area, instant=false){
   area.history.push(cmd);
   if(area.history.length>10)area.history.shift();
   area.histIdx=area.history.length;
-  if(instant){area.input.value='';runInstant(area,cmd);}
+  if(instant){area.input.value='';runInstant(area,cmd);fitAllPanes();}
   else runIn(area,cmd);
   area.input.focus({preventScroll:true});
   refreshCommandCursor(area);
@@ -9809,6 +9811,8 @@ function demoBoot(){
   areaBoot('A');
   setActive('A');
   requestAnimationFrame(()=>{try{fitAllPanes();}catch(e){}});
+  setTimeout(()=>{try{fitAllPanes();}catch(e){}},250);
+  window.addEventListener('load',()=>{try{fitAllPanes();}catch(e){}});
   renderSmartKeys('ready');
   $('#c-from').textContent = calc.from;
   $('#c-to').textContent = calc.to;
