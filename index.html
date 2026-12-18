@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 65 -->
+<!-- AMADEUS-SIM BUILD 69 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -919,6 +919,13 @@ html,body{overflow-x:hidden}
   .screen{padding-bottom:8px}
 }
 
+
+/* تاب واحد حقيقي زي صورته: #booktab و #tab-cmd القديمين بيتشالوا */
+#booktab,#tab-cmd{display:none !important}
+#pagetabs-top{display:inline-flex;align-items:center;gap:3px}
+#pagetabs-top .ptab2{background:#fff;border:1px solid #C9CDD3;color:#2A2F36;font-size:12.5px;padding:3px 8px;border-radius:2px;white-space:nowrap}
+#pagetabs-top .ptab2.on{background:#DCE7F7;border-color:#2B62C4;color:#12305E}
+
 </style>
 </head>
 <body>
@@ -957,8 +964,15 @@ html,body{overflow-x:hidden}
       <button class="vico" id="ico-v" type="button" title="Vertical split"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/></svg></button>
       <button class="vico" id="ico-4" type="button" title="Four panes"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/><line x1="1.8" y1="8" x2="14.2" y2="8"/></svg></button>
     </span>
+    <span class="viewicons extra">
+      <button class="vico" id="ico-pgmove" type="button" title="Move between pages">|&#9666;&#9656;|</button>
+      <button class="vico" id="ico-copy2" type="button" title="Copy"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.2" y="5.2" width="8" height="8" fill="none"/><path d="M10.8 5.2V2.8H2.8v8h2.4" fill="none"/></svg></button>
+      <button class="vico" id="ico-doc2" type="button" title="Document"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.8h5.2L12.6 5v9.2H4z" fill="none"/><path d="M9.2 1.8V5h3.4" fill="none"/></svg></button>
+      <button class="vico" id="ico-hist2" type="button" title="History">H</button>
+      <button class="vico" id="ico-a2" type="button" title="Display options">A-</button>
+    </span>
     <button class="ico" id="ico-more" title="More">More <span class="car">&#9662;</span></button>
-    <button class="act" id="btn-ir" type="button">Ignore (IR)</button>
+    <button class="act" id="btn-ir" type="button">Ignore (IG)</button>
     <span class="splitact">
       <button class="act primary" id="btn-er" type="button">Save (ER)</button>
       <button class="act primary caret" id="btn-er2" type="button">&#9662;</button>
@@ -973,6 +987,7 @@ html,body{overflow-x:hidden}
     <span id="processing" role="status" aria-live="polite" hidden>Processing...</span>
     <span class="ph-icons">
       <button class="gico" type="button" title="History"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.3 5.1A5.2 5.2 0 1 1 2.9 8.2" fill="none"/><path d="M3.3 2.1v3.2h3.2" fill="none"/><path d="M8 5.3v3.1l2.1 1.2" fill="none"/></svg></button>
+      <button class="gico" id="gico-doc" type="button" title="Document"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.8h5.2L12.6 5v9.2H4z" fill="none"/><path d="M9.2 1.8V5h3.4" fill="none"/><line x1="5.6" y1="8" x2="11" y2="8"/><line x1="5.6" y1="10.4" x2="11" y2="10.4"/></svg></button>
       <button class="gico" data-lay="2h" type="button" title="Split top/bottom"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="1.8" y1="8" x2="14.2" y2="8"/></svg></button>
       <button class="gico" data-lay="2v" type="button" title="Split side by side"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/></svg></button>
       <button class="gico" data-lay="4" type="button" title="Four panes"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" fill="none"/><line x1="8" y1="2.4" x2="8" y2="13.6"/><line x1="1.8" y1="8" x2="14.2" y2="8"/></svg></button>
@@ -9110,12 +9125,14 @@ function updateChrome(){
   const dt = seg ? (typeof seg.dt === 'string' ? seg.dt : (typeof ddmmm === 'function' ? ddmmm(seg.dt) : '')) : '';
   const city = seg ? seg.org : '';
   const flt = seg ? (seg.al + ' ' + seg.flt) : '';
+  /* البار: Command page <رقم الصفحة> Owned by <كود المكتب> — من غير تاريخ ولا رحلة */
+  const pageNo = { A:1, B:2, C:3, D:4 }[activeArea] || 1;
   if (title){
-    title.textContent = 'Command page' + (dt ? ' - ' + dt : '') +
-      (city ? ' - ' + city : '') + (flt ? ' - ' + flt : '') + '  Owned by ' + (typeof OFFICE !== 'undefined' ? OFFICE : '');
+    title.textContent = 'Command page ' + pageNo + ' Owned by ' + (typeof OFFICE !== 'undefined' ? OFFICE : '');
   }
+  /* التاب: اسم الراكب (اسم تدريبي) لما فيه PNR معروض، وإلا Command page <رقم> */
   if (book){
-    book.textContent = pnr ? ('PNR' + (pnr.names.length ? ' (' + pnr.names.length + ')' : '') + (dt ? ' - ' + dt : '') + (city ? ' - ' + city : '')) : 'No open booking';
+    book.textContent = 'Command page ' + pageNo;
   }
 }
 
@@ -9654,7 +9671,7 @@ document.addEventListener('keydown', ev => {
   }
 });
 
-$('#btn-ir').addEventListener('click', () => { const a = AREAS[activeArea]; a.input.value = 'IR'; submit(a); });
+$('#btn-ir').addEventListener('click', () => { const a = AREAS[activeArea]; a.input.value = 'IG'; submit(a); });
 $('#btn-er').addEventListener('click', () => { const a = AREAS[activeArea]; a.input.value = 'ER'; submit(a); });
 $('#t-close').addEventListener('click', () => toggleTraining(false));
 /* Start: يفتح صفحة أوامر جديدة جنب اللي مفتوحة، ولها برومبت وسكرول لوحدها */
@@ -9663,24 +9680,26 @@ function renderCmdTabs(){
   const list = document.getElementById('pagetabs-top');
   if (!list) return;
   list.innerHTML = '';
-  ['B','C','D'].forEach(k => {
+  /* كل صفحة مفتوحة ليها تاب — والصفحة ١ دايماً موجودة ومتاحة */
+  ['A','B','C','D'].forEach(k => {
     const a2 = AREAS[k];
-    if (!a2 || !a2.opened) return;
+    if (!a2) return;
+    if (k !== 'A' && !a2.opened) return;
     const t = document.createElement('button');
     t.className = 'ptab2' + (activeArea === k ? ' on' : '');
     t.type = 'button';
+    t.dataset.page = k;
     const lbl = document.createElement('span');
-    lbl.textContent = a2.tabLabel || ('Command page ' + (k === 'B' ? 2 : k === 'C' ? 3 : 4));
+    lbl.textContent = k === 'A' ? 'Command page 1' : (a2.tabLabel || ('Command page ' + (k === 'B' ? 2 : k === 'C' ? 3 : 4)));
+    t.appendChild(lbl);
+    t.addEventListener('click', ev => {
+      showArea(k); setActive(k);
+    });
     const x = document.createElement('span');
     x.className = 'ptab-x';
     x.textContent = '\u2715';
     x.title = 'Close page';
-    t.appendChild(lbl);
     t.appendChild(x);
-    t.addEventListener('click', ev => {
-      if (ev.target === x) return;      /* الـx مش بيفتح التاب */
-      showArea(k); setActive(k);
-    });
     x.addEventListener('click', ev => { ev.stopPropagation(); closePage(k); });
     list.appendChild(t);
   });
@@ -9690,6 +9709,17 @@ function renderCmdTabs(){
 function closePage(k){
   const a = AREAS[k];
   if (!a || !a.opened) return;
+  /* الصفحة ١ مالهاش بديل: تتقفل يعني تتفضّى وتفضل موجودة كتان جديد فاضي */
+  if (k === 'A'){
+    cancelPendingCommand(a);
+    a.screen.querySelectorAll('.l').forEach(el => el.remove());
+    a.session = new Session();
+    a.history = []; a.histIdx = 0;
+    Sim = a.session;
+    renderCmdTabs();
+    updateChrome(); updateStatus();
+    return;
+  }
   cancelPendingCommand(a);
   a.screen.querySelectorAll('.l').forEach(el => el.remove());
   a.session = new Session();
