@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 79 -->
+<!-- AMADEUS-SIM BUILD 80 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6458,8 +6458,20 @@ function extraEntry(entry){
     return ok('AREA ' + k + ' SELECTED');
   }
   if ((m = /^JXB$/.exec(entry))){
-    if (window.__AREAS) { setLayout('2v'); setActive('B'); }
+    /* JXB بتفتح مساحة عمل تانية (B) — دي الحالة الوحيدة اللي فيها مساحتين */
+    if (typeof bindPaneToArea === 'function') bindPaneToArea('B', 'B');
+    setLayout('2v');
+    setActive('B');
     return ok('AREA B SIGNED IN\n' + areaTable());
+  }
+  if ((m = /^JM([AB])$/.exec(entry))){
+    const id = m[1];
+    if (id === 'B' && !(typeof WORK_AREAS !== 'undefined' && WORK_AREAS.B && WORK_AREAS.B !== WORK_AREAS.A))
+      return bad('NO AREA B', 'مفيش مساحة B. اعمل JXB الأول عشان تفتح مساحة تانية.');
+    if (typeof bindPaneToArea === 'function') bindPaneToArea(activeArea, id);
+    Sim = AREAS[activeArea].session;
+    setActive(activeArea);
+    return ok('AREA ' + id + ' SELECTED\n' + areaTable());
   }
   if (entry === 'JBT') return ok(areaTable());
 
@@ -8769,12 +8781,28 @@ let bMode = 'terminal';           // 'terminal' | 'calc'
 let displayType = 'ready';        // drives the smart-key rows
 
 /* ---------------- areas ---------------- */
+
+/* مساحات العمل: الشاشة كلها مساحة واحدة، والبانة مجرد عرض */
+const WORK_AREAS = { A: null, B: null };
+function sharedArea(id){
+  if (!WORK_AREAS[id]) WORK_AREAS[id] = new Session();
+  return WORK_AREAS[id];
+}
+function bindPaneToArea(key, id){
+  const a = AREAS[key];
+  if (!a) return null;
+  a.areaId = id;
+  a.session = sharedArea(id);
+  return a.session;
+}
+
 function initArea(key){
   const pane = document.getElementById('pane-' + key);
   const screen = document.getElementById('screen-' + key);
   const input = document.getElementById('cmd-' + key);
   const pline = screen.querySelector('.pline');
-  const area = { key, pane, screen, pline, input, session: new Session(), history: [], histIdx: 0, booted: false };
+  /* كل البانات بتشوف نفس مساحة العمل؛ مساحة تانية بتبقى موجودة بعد JXB بس */
+  const area = { key, pane, screen, pline, input, session: sharedArea('A'), areaId: 'A', history: [], histIdx: 0, booted: false };
   AREAS[key] = area;
   area.cursor=document.createElement('span');
   area.cursor.className='command-block';
