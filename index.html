@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 87 -->
+<!-- AMADEUS-SIM BUILD 88 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -2684,6 +2684,34 @@ const ENTRIES = [
     syn:'IG   |   IR',
     ex:'IG',
     note:'Documented.',
+    status:'v', src:SRC.essentials, srcName:'Reservations Essentials' },
+
+  { code:'IR', handler:'IR', cat:'pnr',
+    en:'Ignore the changes and bring back the last saved version of the PNR',
+    syn:'IR',
+    ex:'IR',
+    note:'IG throws the changes away and clears the screen; IR does the same and redisplays the saved record.',
+    status:'v', src:SRC.essentials, srcName:'Reservations Essentials' },
+
+  { code:'RC', handler:'RM', cat:'pnr',
+    en:'Confidential remark - seen by the office, not sent to the airline',
+    syn:'RC<free text>',
+    ex:'RC PAX IS A REGULAR',
+    note:'Same element as RM with the confidential flag.',
+    status:'v', src:SRC.essentials, srcName:'Reservations Essentials' },
+
+  { code:'TKXL', handler:'TK', cat:'pnr',
+    en:'Automatic cancellation if the PNR is not ticketed in time',
+    syn:'TKXL<DDMMM>/<HHMM>',
+    ex:'TKXL20DEC/1200',
+    note:'Part of the TK ticketing-arrangement entry: TKOK, TKTL, TKXL.',
+    status:'v', src:SRC.essentials, srcName:'Reservations Essentials' },
+
+  { code:'SI', handler:'SI', cat:'modify',
+    en:'Add a surface segment (ARNK) between two cities',
+    syn:'SI<ORG><DST>   |   SIARNK',
+    ex:'SICAIDXB',
+    note:'A surface sector has no airline, no fare and no coupon. It shows in the PNR as ARNK <ORG><DST> and keeps the itinerary continuity readable.',
     status:'v', src:SRC.essentials, srcName:'Reservations Essentials' },
 
   { code:'HE', handler:'HE', cat:'help',
@@ -5605,6 +5633,28 @@ function endTransaction(entry, redisplay){
       : 'الحجز اتحفظ برقم ' + loc + '. الحفظ قفل الشاشة، فأي تعديل بعد كده بيبدأ بـ RT' + loc + '.');
 }
 
+/* تحذيرات استمرارية خط السفر — نصوص الرسائل من جدول الهوست (386/390).
+   الشرط ميكانيكي: فراغ بين مدينتين، أو تاريخ بيرجع لورا. */
+function continuityWarnings(P){
+  if (!P || !P.segments || P.segments.length < 2) return '';
+  const air = P.segments.filter(sg => !sg.arnk);
+  const out = [];
+  for (let i = 1; i < P.segments.length; i++){
+    const prev = P.segments[i - 1], cur = P.segments[i];
+    if (cur.arnk) continue;                       /* ARNK هو اللي بيغطي الفراغ */
+    if (prev.dst && cur.org && prev.dst !== cur.org)
+      out.push('WARNING: SEGMENT CONTINUITY SEGMENT ' + prev.dst + ' ' + cur.org);
+  }
+  for (let i = 1; i < air.length; i++){
+    const a = air[i - 1].dt, b = air[i].dt;
+    const da = a instanceof Date ? a : (typeof parseDDMMM === 'function' ? parseDDMMM(a) : null);
+    const db = b instanceof Date ? b : (typeof parseDDMMM === 'function' ? parseDDMMM(b) : null);
+    if (da && db && db < da)
+      out.push('WARNING: DATE CONTINUITY SEGMENT ' + ddmmm(da) + ' ' + ddmmm(db));
+  }
+  return out.length ? out.join('\n') : '';
+}
+
 function cmdER(entry){ return endTransaction(entry, true); }
 function cmdET(entry){ return endTransaction(entry, false); }
 
@@ -6586,10 +6636,16 @@ function runEntry(raw){
   if (/^TK/.test(entry)) return cmdTK(entry);
   if (/^RF/.test(entry)) return cmdRF(entry);
   if (/^E[RT]K?$/.test(entry)){
+    /* بنمسك الحجز قبل الحفظ: ET بيقفل الشاشة، والتحذيرات بتتحسب على اللي اتحفظ */
+    const savedPnr = Sim.pnr;
     const r = endTransaction(entry, entry.startsWith('ER'));
-    if (typeof ssrWarningFor === 'function' && Sim.pnr){
-      const w = ssrWarningFor(Sim.pnr);
+    if (typeof ssrWarningFor === 'function' && savedPnr){
+      const w = ssrWarningFor(savedPnr);
       if (w && r && r.cls !== 'err'){ r.out = r.out + '\n\n' + w; r.cls = 'warn'; }
+    }
+    if (typeof continuityWarnings === 'function' && savedPnr){
+      const cw = continuityWarnings(savedPnr);
+      if (cw && r && r.cls !== 'err'){ r.out = r.out + '\n\n' + cw; r.cls = 'warn'; }
     }
     return r;
   }
