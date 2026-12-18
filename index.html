@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 89 -->
+<!-- AMADEUS-SIM BUILD 90 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5574,14 +5574,20 @@ function cmdRF(entry){
     'RF مش بيتطبع في الحجز بعد الحفظ — بينتقل لتاريخ الحجز. بس من غيره الحفظ بيرفض بـ NEED RECEIVED FROM ELEMENT.');
 }
 
-function acceptPnrAdvice(p){
+function acceptPnrAdvice(p, opts){
+  const removeInactive = !(opts && opts.keepSegments);
   const inactive=new Set(['NO','UN','HX','UC']);
   const accepted={KK:'HK',KL:'HK',TK:'HK',US:'HL',UU:'HL',TL:'HL',TN:'HN'};
   const changes=[];
   p.segments=p.segments.filter(seg=>{
     const previous=seg.status;
     const label=`${seg.al} ${seg.flt} ${seg.org}${seg.dst}`;
-    if (inactive.has(previous)){changes.push({kind:'air',label,previous,removed:true});return false;}
+    if (inactive.has(previous)){
+      if (removeInactive){changes.push({kind:'air',label,previous,removed:true});return false;}
+      /* على حجز مصدر مفيش حذف: التذكرة لازم تفضل لها خط سفر. بنسجّل الرفض بس. */
+      changes.push({kind:'air',label,previous,current:previous});
+      return true;
+    }
     if (accepted[previous]){seg.status=accepted[previous];changes.push({kind:'air',label,previous,current:seg.status});}
     return true;
   });
@@ -5604,7 +5610,8 @@ function endTransaction(entry, redisplay){
     return bad('ERROR AT END OF TRANSACTION TIME\n' + miss.join('\n'),
       'الحفظ مش ناقص غير العناصر دي: ' + miss.join(' / ') + '. كل واحد ليه أمر: الاسم NM، السفر SS، الاتصال AP، التذاكر TK، والـ RF.');
   }
-  const changes = (entry.endsWith('K') && !Sim.pnr.ticketed) ? acceptPnrAdvice(Sim.pnr) : [];
+  /* على حجز مصدر بنقبل ردود الشركة بس من غير ما نشيل أي سيجمنت */
+  const changes = entry.endsWith('K') ? acceptPnrAdvice(Sim.pnr, { keepSegments: !!Sim.pnr.ticketed }) : [];
   /* نهاية الترانزاكشن بتحوّل حالات الشاشة لحالات الحجز: DK→HK، DW→HL، DN→HN */
   const afterEnd = { DK:'HK', DW:'HL', DN:'HN' };
   for (const seg of Sim.pnr.segments) if (afterEnd[seg.status]) seg.status = afterEnd[seg.status];
@@ -6489,6 +6496,16 @@ function cmdStatus(entry, m){
   if (!s) return bad('SEGMENT DOES NOT EXIST', 'مفيش سيجمنت بالرقم ده في الحجز. الأرقام هي نفس أرقام RT.');
   Sim.pnr.logChange('CS', (s.al + ' ' + s.flt + ' ' + s.org + s.dst + ' ' + s.status + '/' + m[2]).trim());
   s.status = m[2];
+  /* TK = تغيير في الجدول من الشركة: لازم يبان الوقت الجديد، مش الحرف بس */
+  if (m[2] === 'TK'){
+    const rows = (typeof getRoute === 'function' ? getRoute(s.org, s.dst) : null) || [];
+    const fl = rows.find(r => r.al === s.al && Number(r.flt) === Number(s.flt));
+    if (fl && (fl.dep !== s.dep || fl.arr !== s.arr)){
+      s.prevTimes = { dep: s.dep, arr: s.arr, arrNext: s.arrNext };
+      s.dep = fl.dep; s.arr = fl.arr; s.arrNext = fl.arrNext;
+      s.scheduleChanged = true;
+    }
+  }
   ev('STATUS', { seg: n, status: m[2] });
   return ok(Sim.pnr.display(), 'حالة السيجمنت بقت ' + m[2] + '. HK مؤكد، HL قائمة انتظار، UC غير مؤكد، UN غير ممكن، NO مرفوض.');
 }
@@ -7622,9 +7639,17 @@ function seatFeeIn(cur){
 function chargeableSeatSsrs(P){ return (P.ssrs || []).filter(el => el.chargeable); }
 
 function cmdFXG(entry, P){
-  const seats = chargeableSeatSsrs(P);
-  if (!seats.length) return bad('NO SEAT REQUEST',
+  /* الكرسي اللي اتعمل له TSM مابيتسعّرش تاني — ده كان بيعمل EMD مكرر لنفس الكرسي */
+  const all = chargeableSeatSsrs(P);
+  const seats = all.filter(el => {
+    const ps = el.practiceSeat || {};
+    const key = String(ps.seat || '') + '#' + String(ps.segNum || '') + '#' + String(ps.person || 1);
+    return !(P.tsms || []).some(t => (t.rfic === '0B5' || t.rfisc === '0B5') && t.seatKey === key);
+  });
+  if (!all.length) return bad('NO SEAT REQUEST',
     'مفيش كرسي مدفوع على الحجز. الكرسي المدفوع بيتحجز برقمه: ST/16A — ساعتها الـSSR بيطلع بعلامة / وSEE RTSTR.');
+  if (!seats.length) return bad('NO SEAT REQUEST',
+    'كل كرسي مدفوع على الحجز ليه TSM بالفعل. مفيش حاجة جديدة تتسعّر — TQM بيعرض الموجود، وTMI بيعدّل شكل الدفع.');
   const segs = P.numbered().filter(e => e.kind === 'seg');
   const rows = [];
   P.tsms = P.tsms || [];
@@ -7642,8 +7667,9 @@ function cmdFXG(entry, P){
       '  0B5 RQST 1  ' + (seg ? seg.al : '') + String(seg ? seg.flt : '').padEnd(5) + ' ' +
       ddmmm(dt) + '  ' + cur + amount + '  ' + cur + '0  ' + cur + amount);
     P.tsms.push({ n: P.tsms.length + 1, type: 'P', code: '0B5', al: seg ? seg.al : '',
-      cur, amount, rfic: '0B5', rficGroup: 'A', desc: 'CHARGEABLE SEAT', weight: 0, rate: 0,
-      issued: false, seg: segEl ? segEl.num : 1, org: seg ? seg.org : '', dst: seg ? seg.dst : '' });
+      cur, amount, rfic: '0B5', rfisc: '0B5', rficGroup: 'A', desc: 'CHARGEABLE SEAT', weight: 0, rate: 0,
+      issued: false, seg: segEl ? segEl.num : 1, org: seg ? seg.org : '', dst: seg ? seg.dst : '',
+      pax, seat: ps.seat || '', seatKey: String(ps.seat || '') + '#' + String(ps.segNum || '') + '#' + String(ps.person || 1) });
   });
   const L = ['PASSENGER          PTC  OC   SRV NP  PR  FLGT   DATE  FARE    TAX    TOTAL'];
   rows.forEach(r => L.push(r));
@@ -7655,9 +7681,10 @@ function cmdFXG(entry, P){
 }
 
 function cmdTQM(entry, P){
-  const m = /^TQM(?:\/M(\d+))?$/.exec(entry);
+  const m = /^TQM(?:\/M(\d+)|\/(\d+))?$/.exec(entry);
   if (!P.tsms || !P.tsms.length) return bad('NO TSM', 'مفيش TSM على الحجز. الـTSM بيتعمل من FXG (خدمة مدفوعة) أو من FXQ/FXO (ATC).');
-  const pick = m[1] ? P.tsms.filter(t => t.n === Number(m[1])) : P.tsms;
+  const pickNum = m[1] || m[2];
+  const pick = pickNum ? P.tsms.filter(t => t.n === Number(pickNum)) : P.tsms;
   if (!pick.length) return bad('NO TSM', 'رقم TSM غير موجود. TQM من غير رقم بيعرض كل الـTSM.');
   return ok(pick.map(t => tsmBlock(P, t)).join('\n\n'),
     'ده TSM: السطر المالي للخدمة — RFIC/RFISC بيقولوا نوع الخدمة (0B5 = كرسي مدفوع)، وفيه الأجرة والضريبة والإجمالي وشكل الدفع. TTM بيحوّله EMD.');
@@ -7921,8 +7948,10 @@ function cmdTRDC(entry, P){
     const num = Number(raw.slice(1));
     const row = P.numbered().find(el => el.num === num);
     if (!row) return bad('INVALID LINE NUMBER', 'مفيش عنصر بالرقم ده في الحجز.');
-    if (row.kind !== 'fare' || !/^(?:FA|FH)/.test(String((row.ref && row.ref.text) || '')))
-      return notAvail('العنصر ' + num + ' مش سطر رقم تذكرة (FA أو FH).');
+    if (row.kind !== 'fare' && row.kind !== 'extra')
+      return notAvail('العنصر ' + num + ' مش سطر رقم مستند (FA أو FH أو EMD).');
+    if (!/^(?:FA|FH|EMD)/.test(String((row.ref && row.ref.text) || '')))
+      return notAvail('العنصر ' + num + ' مش سطر رقم مستند (FA أو FH أو EMD).');
     number = trdcDocOf(row.ref.text);
   } else if (/^TK\d{3}-?\d{10}$/.test(raw)){
     number = raw.slice(2);
@@ -7938,6 +7967,8 @@ function cmdTRDC(entry, P){
   if (tsm){
     if (tsm.voided) return notAvail('الـEMD ' + tsm.emd + ' ملغي بالفعل.');
     tsm.voided = true;
+    P.extraLines = (P.extraLines || []).map(x => String(x.text || '').indexOf(tsm.emd) >= 0
+      ? { text: String(x.text).replace(/^EMD /, 'EMD VOID ') } : x);
     ev('TRDC', { emd: tsm.emd });
     return ok('OK - DOCUMENT(S) CANCELLED',
       'الـEMD ' + tsm.emd + ' اتلغى في نفس يوم إصداره. الخدمة نفسها لسه على الحجز (SSR) — لو مش محتاجها الغيها بـ XE.');
@@ -8441,7 +8472,8 @@ function tsmBlock(P, t){
   L.push('');
   L.push('FARE    F  ' + money(t.cur, t.amount));
   L.push('TOTAL      ' + money(t.cur, t.amount));
-  L.push('FP  ' + (t.fop || 'NONREF'));
+  const fops = (t.fops && t.fops.length) ? t.fops : [t.fop || 'NONREF'];
+  fops.forEach(f => L.push('FP  ' + f));
   L.push('EMD STATUS  ' + (t.emd ? 'ISSUED EMD ' + t.emd : 'OPEN'));
   return L.join('\n');
 }
@@ -8470,7 +8502,7 @@ function cmdTMI(entry, P){
   else if ((m = /^KG-(\d+)\/ER-(\d+(?:\.\d+)?)$/.exec(body))){ t.weight = Number(m[1]); t.rate = Number(m[2]); t.amount = t.weight * t.rate; }
   else if ((m = /^PC-(\d+)\/ER-(\d+(?:\.\d+)?)$/.exec(body))){ t.weight = Number(m[1]); t.rate = Number(m[2]); t.amount = t.weight * t.rate; }
   else if ((m = /^FC-(.+)$/.exec(body))){ t.fc = m[1]; }
-  else if ((m = /^FP-(.+)$/.exec(body))){ t.fop = m[1]; }
+  else if ((m = /^FP-(.+)$/.exec(body))){ t.fops = t.fops || []; t.fops.push(m[1]); t.fop = t.fops[0]; }
   else if ((m = /^YI$/.exec(body))){ t.yi = true; }
   else if ((m = /^CR-(.+)$/.exec(body))){ t.remark = m[1]; }
   else if ((m = /^D-(.+)$/.exec(body))){ t.issuingAl = m[1]; }
@@ -8479,7 +8511,7 @@ function cmdTMI(entry, P){
     'صيغ TMI: /F<CUR><amount> · /KG-<n>/ER-<rate> · /PC-<n>/ER-<rate> · /FC-<fare calc> · /FP-<fop> · /YI · /CR-<remark> · /D-<airline> · /A-<airport>');
   /* الاختيار بأكتر من TSM: نفس التعديل بيتطبق على الباقي */
   targets.slice(1).forEach(other => {
-    if (/^FP-/.test(body)) other.fop = t.fop;
+    if (/^FP-/.test(body)) { other.fops = (other.fops || []).concat(t.fops || []); other.fop = other.fops[0]; }
     else if (/^F[A-Z]{3}/.test(body)) { other.cur = t.cur; other.amount = t.amount; }
   });
   return ok(targets.map(x => tsmBlock(P, x)).join('\n\n'),
@@ -8511,6 +8543,10 @@ function cmdTTM(entry, P){
     t.issued = true;
     t.emd = num;
     P.emds.push({ n: P.emds.length + 1, num: num, tsm: t });
+    /* الـEMD عنصر في الحجز برقمه، عشان يتشاف ويتلغي بـ TRDC/L<n> */
+    P.extraLines = P.extraLines || [];
+    if (!P.extraLines.some(x => String(x.text || '').indexOf(num) >= 0))
+      P.extraLines.push({ text: 'EMD ' + num + ' RFISC-' + t.rfic + ' ' + money(t.cur, t.amount) });
     L.push('EMD ' + num + '  ' + money(t.cur, t.amount) + '  RFISC-' + t.rfic);
   });
   const tail = /EPR-EMLA/.test(entry) ? '\nEMD E-MAILED TO PASSENGER (EPR-EMLA)' : '';
@@ -8732,14 +8768,35 @@ function trainingSplitEntry(entry){
     if (entry==='RT') return ok(splitDisplay(Sim.pnr,tx.phase==='child'?'ASSOCIATE':'PARENT'));
     if (/^RF/.test(entry)){const r=cmdRF(entry);return r.cls==='err'?r:ok(splitDisplay(Sim.pnr,tx.phase==='child'?'ASSOCIATE':'PARENT'),r.explain);}
     if (/^(?:HE|RH)/.test(entry)) return null;
-    if (entry==='EF' && tx.phase==='child'){
+    /* ER / ET على الحجز المساعد زي أي حجز: بيفتحله لوكيتر ويحفظه، وبعدها EF يرجّع للأسامه */
+    if (/^E[RT]$/.test(entry) && tx.phase==='child'){
       const missing=Sim.pnr.missingMandatory();
-      if (missing.length) return bad(missing[0],'Complete the associate PNR before EF.');
+      if (missing.length) return bad(missing[0],'Complete the associate PNR before the end of transaction.');
+      if (!Sim.pnr.locator){
+        Sim.pnr.locator=makeLocator();
+        while(Sim.saved[Sim.pnr.locator]) Sim.pnr.locator=makeLocator();
+        Sim.pnr.splitLink={at:simNow(),loc:tx.parent.locator};
+      }
+      const filed=Sim.pnr;
+      const res=endTransaction(entry, entry==='ER');
+      if (res.cls==='err') return res;
+      tx.child=filed;            /* ET بيفضّي الشاشة، فبنمسك السجل قبل الحفظ */
+      tx.phase='child';
+      return ok(res.out);
+    }
+    if (entry==='EF' && tx.phase==='child'){
       const child=tx.child;
-      child.locator=makeLocator();
-      while(Sim.saved[child.locator]) child.locator=makeLocator();
-      child.saved=true; child.createdAt=simNow();
-      child.splitLink={at:simNow(),loc:tx.parent.locator};
+      if (!child.locator){
+        const missing=child.missingMandatory();
+        if (missing.length) return bad(missing[0],'Complete the associate PNR before EF.');
+      }
+      if (!child.locator){
+        child.locator=makeLocator();
+        while(Sim.saved[child.locator]) child.locator=makeLocator();
+        child.saved=true; child.createdAt=simNow();
+        child.splitLink={at:simNow(),loc:tx.parent.locator};
+        Sim.saved[child.locator]=child;
+      }
       tx.phase='parent'; Sim.pnr=tx.parent;
       return ok(splitDisplay(tx.parent,'PARENT'));
     }
