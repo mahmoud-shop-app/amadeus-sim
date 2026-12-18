@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 70 -->
+<!-- AMADEUS-SIM BUILD 72 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -9898,8 +9898,8 @@ function demoBoot(){
   const A = AREAS.A, B = AREAS.B;
   if (!A || !B) return;
   if (A.session.pnr && A.session.pnr.names.length) return;
-  /* على الموبايل: بانة واحدة. على الشاشة الكبيرة: شمال الحجز ويمين التذكرة زي شاشته */
-  setLayout(isPhone() ? '1' : '2v');
+  /* الصفحة بتفتح على بانة واحدة بعرض الشاشة — التقسيم feature بيشتغل بأزراره بس */
+  setLayout('1');
   const d = new Date();
   d.setDate(d.getDate() + 6);
   const d2 = new Date(); d2.setDate(d2.getDate() + 8);
@@ -9941,12 +9941,6 @@ function demoBoot(){
   const sel = document.querySelector('#screen-A .lno');
   if (sel) sel.classList.add('sel');
 
-  build.forEach(function(c){ runSilent(B, c); });
-  fill(B.session.pnr);
-  runSilent(B, 'ER');
-  runInstant(B, 'FXP');
-  runSilent(B, 'FPCASH');
-  runSilent(B, 'TTP');
   setActive('A');
 }
 
@@ -10030,7 +10024,7 @@ function demoBoot(){
 })();
 
 /* العرض الافتراضي: بانة اتقسمت اتنين زي صورته */
-setTimeout(() => { try { setLayout('2v'); } catch (e) {} }, 0);
+/* الصفحة بتفتح بانة واحدة — التقسيم بأزراره */
 
 </script>
 <script>
