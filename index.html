@@ -1,8 +1,9 @@
 <!doctype html>
+<!-- AMADEUS-SIM BUILD 63 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title>Amadeus — Command Page</title>
 <style>
 /* Amadeus command page replica — real light palette, colour-coded display. */
@@ -798,7 +799,8 @@ html,body{overflow-x:hidden}
 .pagetabs-top{display:inline-flex;align-items:center;gap:4px}
 .ptab2{background:#fff;border:1px solid #B9BFC9;border-radius:3px;color:#1F2328;font-size:12.5px;padding:3px 8px;cursor:pointer}
 .ptab2.on{background:#DCE7F7;border-color:#2B62C4;color:#12305E}
-.screen{font-size:21px}
+.screen{font-size:19.5px}
+/* مقاس المرجع سقف: الخط مايكبرش فوقه أبداً، والبانة الواسعة تسيب فراغ على اليمين */
 #amadbar{font-size:13px}
 #amadbar .adv,#amadbar .search{font-size:13px}
 #cmdrow .hbtn,#cmdrow .tab-ico,#cmdrow .booktab,#cmdrow .tab2,#cmdrow .ico,#cmdrow .act,#cmdrow .ptab2{font-size:13px}
@@ -857,6 +859,56 @@ html,body{overflow-x:hidden}
 .screen::-webkit-scrollbar-corner{background:var(--pane-bg2)}
 
 .screen{padding-top:0}
+
+
+/* ================= الموبايل: بانة واحدة، خط مقروء، والنص بيلف ================= */
+@media (max-width: 760px){
+  html,body{height:100%;overscroll-behavior:none}
+  #app{grid-template-columns:1fr 34px !important;height:var(--vvh,100dvh);grid-template-rows:auto auto auto minmax(0,1fr) auto auto auto}
+  #rail{width:34px;padding:4px 0;gap:3px}
+  #rail .rl{display:none}
+  #rail .rico{width:30px;height:30px;padding:0}
+  #panes,#panes.m1,#panes.m2v,#panes.m2h,#panes.m4{grid-template-columns:1fr !important;grid-template-rows:1fr !important;padding:0 2px}
+  #panes .divider{display:none !important}
+  #panes .pane{min-width:0}
+  .screen{font-size:13px !important;line-height:1.4;padding-left:5px;padding-right:2px;overflow-x:hidden}
+  .screen .l,.screen .l *{white-space:pre-wrap !important;overflow-wrap:anywhere}
+  #statusbar{display:none !important}
+  #amadbar .search{display:none}
+  #amadbar{height:30px}
+  #pagehdr{min-height:0;font-size:12px;padding:4px 8px}
+  #cmdrow{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+  .pline{position:sticky;bottom:0;background:var(--pane-bg);padding-bottom:3px;z-index:3}
+  .pline .cmd{font-size:13px}
+  .screen .availability-numbered{padding-left:0 !important;text-indent:0 !important}
+  #training{width:100vw}
+}
+
+
+/* ================= سقف مقاس الخط: تصغير بس، مفيش تكبير ================= */
+#panes .pane{min-height:0}
+#panes .screen{min-height:0;overflow-y:auto}
+.screen .l{max-width:100%}
+
+
+/* ================= الموبايل: شريط علوي وأدوات بمقاس الشاشة ================= */
+@media (max-width: 760px){
+  #amadbar{gap:6px;padding:0 6px;overflow:hidden}
+  #amadbar .logo{font-size:13px;letter-spacing:0}
+  #amadbar .adv,#amadbar .search{display:none}
+  #amadbar .baricons{gap:4px}
+  #amadbar .bico{width:20px;height:20px}
+  #amadbar .officepill{font-size:10px;padding:1px 5px;white-space:nowrap}
+  #cmdrow{gap:4px;padding:0 4px;min-height:34px;height:auto;overflow-x:auto;overflow-y:hidden;flex-wrap:nowrap;scrollbar-width:none}
+  #cmdrow::-webkit-scrollbar{display:none}
+  #cmdrow > *{flex:0 0 auto}
+  #cmdrow .hbtn,#cmdrow .tab-ico,#cmdrow .booktab,#cmdrow .tab2,#cmdrow .ptab2,#cmdrow .ico,#cmdrow .act{font-size:11px;padding:2px 6px;line-height:1.2}
+  #cmdrow .hbtn .car{font-size:9px}
+  #cmdrow #tab-cmd,#cmdrow .tab2{min-width:auto;max-width:none;white-space:nowrap;overflow:visible;text-overflow:clip}
+  #cmdrow #booktab{max-width:120px}
+  #pagehdr{overflow:hidden}
+  #pagehdr .ph-ico svg,#pagehdr .gico svg{width:13px;height:13px}
+}
 
 </style>
 </head>
@@ -5081,7 +5133,7 @@ function displayBlock(org, dst, dt, rows, startLine, timeTok, dstShown){
     out.push(' ' + n + '   ' + (f.al + ' ' + f.flt + (f.cs ? '*' : '')).padEnd(6) + ' ' + first.padEnd(23) +
       ' /' + org + ' ' + ((f.term && f.term.d) ? f.term.d : ' ') + ' ' + dst + ' ' +
       ((f.term && f.term.a) ? f.term.a : ' ') + '  ' + f.dep + '    ' +
-      f.arr + (f.arrNext ? '+1' : '  ') + '  E0/' + f.eqp + '       ' +
+      f.arr + (f.arrNext ? '+1' : '  ') + '  E0/' + f.eqp + '   ' +
       (elapsedFlight(org, dst, f.dep, f.arr, f.arrNext, dt) || f.dur));
     if (rest) out.push(''.padEnd(13) + rest);
   });
@@ -5625,7 +5677,7 @@ function pricePnr(entry, withTst){
   const nm = paxName(Sim.pnr);
 
   const L = [];
-  L.push('01 ' + nm + ' *');
+  L.push('01 ' + nm);
   L.push('');
   L.push('LAST TKT DTE ' + lastTktDate() + ' LT in POS');
   L.push('-'.repeat(60));
@@ -5639,9 +5691,10 @@ function pricePnr(entry, withTst){
   const dstr = ddmmm(simNow()) + String(simNow().getFullYear()).slice(2);
   const rt = Sim.pnr.segments.length > 1;
   const half = (fare.base / 2).toFixed(2);
-  L.push(cur + ' ' + fare.base.toFixed(2).padStart(9) + '      ' + dstr + s.org + ' ' + s.al + ' ' + s.dst +
-    (rt ? half + s.al + ' ' + s.org + half : fare.base.toFixed(2)) + 'NUC');
-  if (!rt) L.push(cur + ' ' + fare.base.toFixed(2).padStart(9) + 'END ROE1.00');
+  const cons = rt
+    ? s.org + ' ' + s.al + ' ' + s.dst + half + ' ' + Sim.pnr.segments[1].al + ' ' + Sim.pnr.segments[1].dst + half
+    : s.org + ' ' + s.al + ' ' + s.dst + ' ' + fare.base.toFixed(2);
+  L.push(cur + ' ' + fare.base.toFixed(2).padStart(9) + '      ' + dstr + cons + 'NUC' + fare.base.toFixed(2) + 'END ROE1.00');
   const taxLine = fare.taxes.map(t => cur + ' ' + t.amount.toFixed(2).padStart(8) + '-' + t.code).join('   ');
   L.push(cur + ' ' + fare.taxTotal.toFixed(2).padStart(9) + '   XT ' + taxLine);
   L.push(cur + ' ' + total.toFixed(2).padStart(9) + (pax > 1 ? '   ' + pax + ' PAX' : ''));
@@ -5842,9 +5895,13 @@ function cmdFQD(entry){
   cls.forEach((c, i) => {
     const f = fareFor(org, dst, c);
     const carriers = carrierCols.join(' ');
-    const line = String(i+1).padStart(2,'0') + ' ' + f.basis.padEnd(12) + String(Math.round(f.base/2)).padStart(6) + '  ' +
-      String(f.base).padStart(7) + '  ' + c + (f.refundable ? '  +  ' : ' NRF ') + '   -     -   + -  -   -   R' +
-      '  ' + carriers;
+    let line = String(i+1).padStart(2,'0') + ' ' + f.basis.padEnd(12) + String(Math.round(f.base/2)).padStart(6) + '  ' +
+      String(f.base).padStart(7) + '  ' + c + (f.refundable ? '  +  ' : ' NRF ') + '   -     -   + -  -   -   R';
+    /* كودات الشركات بتتزحلق على قد ما العرض يسمح — السطر كله لازم يفضل جوه ٨٠ عمود */
+    carrierCols.forEach(cc => {
+      const cand = line + ' ' + cc;
+      if (cand.length <= 80) line = cand;
+    });
     rows.push(line);
   });
   Sim.fareDisplay = { org, dst, dt, fares: cls.map(c => fareFor(org, dst, c)) };
@@ -5886,23 +5943,30 @@ function cmdTQT(entry){
   if (!Sim.pnr.tst) return bad('NO TST RECORD EXISTS', 'مفيش TST على الحجز. اعمل FXP الأول.');
   const t = Sim.pnr.tst, f = t.fare;
   const L = [];
-  L.push(t.number + '     ' + OFFICE + ' ' + AGENT_SIGN + '/' + t.created + ' ' + (t.mode || 'I') + ' 0 LD ' + t.lastTkt + '  OD ' + t.od);
-  L.push('T-E');
+  L.push(t.number + ' ' + OFFICE + ' ' + AGENT_SIGN + '/SU ' + t.created + ' ' + (t.mode || 'I') +
+    ' 0 LD ' + t.lastTkt + '  OD ' + t.od);
+  L.push('T-');
   L.push(t.pricingEntry);
   Sim.pnr.names.forEach((n, i) => {
-    L.push('   ' + (i+1) + '.' + n.last + '/' + n.first + (n.title ? ' ' + n.title : ''));
+    L.push(' ' + (i+1) + '.' + n.last + '/' + n.first + (n.title ? ' ' + n.title : ''));
   });
   t.segments.forEach((s, i) => {
-    L.push(' ' + (i+1) + '   ' + s.org + ' ' + s.al + ' ' + s.flt + ' ' + s.cls + ' ' + ddmmm(s.dt) + ' ' + s.dep +
-      '  OK ' + f.basis.padEnd(20) + ddmmm(s.dt) + ' ' + f.bag);
-    L.push('     ' + s.dst);
+    L.push(' ' + (i+1) + '  ' + s.org + ' ' + s.al + ' ' + s.flt + ' ' + s.cls + ' ' + ddmmm(s.dt) + ' ' + s.dep +
+      ' OK ' + f.basis.padEnd(16) + ddmmm(s.dt) + ' ' + f.bag);
+    L.push('    ' + s.dst);
   });
-  L.push('FARE  ' + (t.fareLetter || 'F') + ' ' + f.currency + ' ' + f.base.toFixed(2).padStart(10));
-  L.push('TX001 X ' + f.currency + ' ' + f.taxes[0].amount.toFixed(2).padStart(10) + '-' + f.taxes[0].code +
-    (f.taxes[1] ? ' TX002 X ' + f.currency + ' ' + f.taxes[1].amount.toFixed(2).padStart(9) + '-' + f.taxes[1].code : ''));
-  L.push('TOTAL   ' + f.currency + ' ' + t.total.toFixed(2).padStart(10));
-  L.push('GRAND TOTAL ' + f.currency + ' ' + t.total.toFixed(2).padStart(10));
-  L.push(t.od.slice(0,3) + ' ' + Sim.pnr.segments[0].al + ' ' + t.od.slice(3) + ' ' + (f.base/2).toFixed(2) + 'NUC ' + f.base.toFixed(2) + 'END ROE1.00');
+  L.push('FARE  F ' + f.currency + ' ' + f.base.toFixed(2).padStart(11));
+  f.taxes.forEach((tx, i) => {
+    L.push((i === 0 ? 'TAX   ' : '      ') + 'X ' + f.currency + ' ' + tx.amount.toFixed(2).padStart(11) + '-' + tx.code);
+  });
+  L.push('TOTAL ' + f.currency + ' ' + t.total.toFixed(2).padStart(11));
+  L.push('GRAND TOTAL ' + f.currency + ' ' + t.total.toFixed(2).padStart(11));
+  const legs = t.segments;
+  const half = (f.base / Math.max(1, legs.length)).toFixed(2);
+  const cons = legs.length > 1
+    ? legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + half + ' ' + legs[1].al + ' ' + legs[1].dst + half
+    : legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + ' ' + f.base.toFixed(2);
+  L.push(cons + 'NUC' + f.base.toFixed(2) + 'END ROE1.00');
   return ok(L.join('\n'), 'ده الـ TST: السعر المحفوظ على الحجز بالتفصيل — الأجرة الأساسية والضرايب والإجمالي. ده اللي التذكرة هتتصدر بيه.');
 }
 
@@ -8842,7 +8906,13 @@ function runInstant(area, command){
   try { res = runEntry(command); }
   catch (e){ res = { out: 'SYSTEM ERROR', cls: 'err' }; }
   if (res && res.recall !== undefined){ fillPrompt(area, res.recall, res.recall.length); }
-  if (res && res.out) print(area, res.out, res.cls || '');
+  if (res && res.out){
+    /* الأمر اتطبع كـecho فوق — مفيش داعي يتكرر كأول سطر في الرد */
+    const norm = x => String(x).replace(/\s+/g, ' ').trim().toUpperCase();
+    const out = String(res.out).split('\n');
+    if (out.length && norm(out[0]) === norm(command)) out.shift();
+    print(area, out.join('\n'), res.cls || '');
+  }
   if (res && res.explain && typeof TEACH_MODE !== 'undefined' && TEACH_MODE){
     const rt = document.getElementById('rec-text');
     if (rt) rt.textContent = res.explain;
@@ -8896,9 +8966,13 @@ function refreshCommandCursor(area){
   area.cursor.hidden=false;
 }
 const PANE_COLUMNS=80;
+function isPhone(){ return window.innerWidth <= 760; }
+
 function fitPaneColumns(area){
   const s=area?.screen;
   if(!s || area.pane.hidden) return;
+  /* على الموبايل مفيش تصغير خط: الخط ثابت مقروء والنص بيلف على كذا سطر */
+  if(isPhone()){ s.style.fontSize=''; return; }
   s.style.fontSize='';
   const cs=getComputedStyle(s);
   cursorMeasure=cursorMeasure || document.createElement('canvas').getContext('2d');
@@ -8913,7 +8987,7 @@ function fitPaneColumns(area){
 }
 function snapPaneScroll(area){
   const s=area?.screen;
-  if(!s) return;
+  if(!s || isPhone()) return;
   const lh=parseFloat(getComputedStyle(s).lineHeight);
   if(!lh) return;
   const maxAligned=Math.floor((s.scrollHeight-s.clientHeight)/lh)*lh;
@@ -8975,9 +9049,15 @@ function runIn(area, command){
     area.pending=null;
     area.input.readOnly=false;
     area.pline.classList.remove('command-busy');
-    area.screen.replaceChildren(part);
+    /* الشاشة بتحتفظ بسيشن الشغل: النتيجة الجديدة بتتضاف تحت القديمة عشان السكرول يرجّعك للي فات */
+    const pl = area.pline;
+    if (pl.parentNode === part) part.removeChild(pl);
+    area.screen.appendChild(pl);
+    area.screen.insertBefore(part, pl);
+    const lines = area.screen.querySelectorAll('.l');
+    for (let i = 0; i < lines.length - 600; i++) lines[i].remove();
     fitPaneColumns(area);
-    area.screen.scrollTop=0;
+    area.screen.scrollTop=area.screen.scrollHeight;
     snapPaneScroll(area);
     if(activeArea===area.key && !area.pane.hidden && !document.activeElement?.closest('dialog'))area.input.focus({preventScroll:true});
     if(res?.explain && typeof TEACH_MODE!=='undefined' && TEACH_MODE){const rt=$('#rec-text');if(rt)rt.textContent=res.explain;}
@@ -9762,7 +9842,8 @@ function demoBoot(){
   const A = AREAS.A, B = AREAS.B;
   if (!A || !B) return;
   if (A.session.pnr && A.session.pnr.names.length) return;
-  setLayout('2v');
+  /* على الموبايل: بانة واحدة. على الشاشة الكبيرة: شمال الحجز ويمين التذكرة زي شاشته */
+  setLayout(isPhone() ? '1' : '2v');
   const d = new Date();
   d.setDate(d.getDate() + 6);
   const d2 = new Date(); d2.setDate(d2.getDate() + 8);
@@ -9825,6 +9906,35 @@ function demoBoot(){
   requestAnimationFrame(()=>{try{fitAllPanes();}catch(e){}});
   setTimeout(()=>{try{fitAllPanes();}catch(e){}},250);
   window.addEventListener('load',()=>{try{fitAllPanes();}catch(e){}});
+  /* الموبايل: بانة واحدة، وارتفاع التطبيق يتبع الشاشة المرئية عشان الكيبورد ما يغطيش سطر الكتابة */
+  /* الموبايل: بانة واحدة دايماً — أي حاجة بتحاول تقسّم الشاشة بعد كده بترجع لبانة واحدة */
+  const forceSingle = () => { if (isPhone() && layout !== '1') setLayout('1'); };
+  if (isPhone()) setLayout('1');
+  setTimeout(forceSingle, 120);
+  setTimeout(forceSingle, 600);
+  setTimeout(forceSingle, 1500);
+  window.addEventListener('resize', () => setTimeout(forceSingle, 60));
+  window.addEventListener('orientationchange', () => setTimeout(forceSingle, 300));
+  (function mobileViewport(){
+    const vv = window.visualViewport;
+    const apply = () => {
+      const h = Math.round(vv ? vv.height : window.innerHeight);
+      if (h > 0) document.documentElement.style.setProperty('--vvh', h + 'px');
+      const a = AREAS[activeArea];
+      if (a && document.activeElement === a.input){
+        try { a.pline.scrollIntoView({block:'nearest'}); } catch(e){}
+      }
+    };
+    if (vv){ vv.addEventListener('resize', apply); vv.addEventListener('scroll', apply); }
+    window.addEventListener('resize', apply);
+    window.addEventListener('orientationchange', () => setTimeout(apply, 250));
+    apply();
+  })();
+  document.addEventListener('focusin', e => {
+    if (!isPhone() || !e.target.classList || !e.target.classList.contains('cmd')) return;
+    const a = AREAS[activeArea];
+    setTimeout(() => { try { a.pline.scrollIntoView({block:'nearest'}); } catch(err){} }, 60);
+  });
   renderSmartKeys('ready');
   $('#c-from').textContent = calc.from;
   $('#c-to').textContent = calc.to;
