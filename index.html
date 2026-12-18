@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 69 -->
+<!-- AMADEUS-SIM BUILD 70 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -926,6 +926,17 @@ html,body{overflow-x:hidden}
 #pagetabs-top .ptab2{background:#fff;border:1px solid #C9CDD3;color:#2A2F36;font-size:12.5px;padding:3px 8px;border-radius:2px;white-space:nowrap}
 #pagetabs-top .ptab2.on{background:#DCE7F7;border-color:#2B62C4;color:#12305E}
 
+
+/* ================= صف الأدوات: المجموعة على اليمين والتاب في النص ================= */
+#cmdrow .grow{flex:1 1 auto;min-width:0}
+/* مفيش أيقونات بين التاب والمجموعة اليمين — زي صورته */
+#cmdrow .viewicons:not(.extra){display:none !important}
+/* التاب أعرض والـ× في آخره على اليمين */
+#pagetabs-top .ptab2{min-width:350px;display:inline-flex;align-items:center;justify-content:space-between;gap:10px}
+#pagetabs-top .ptab2 .ptab-x{margin-left:auto}
+@media (max-width: 1400px){ #pagetabs-top .ptab2{min-width:220px} }
+@media (max-width: 900px){ #pagetabs-top .ptab2{min-width:150px} }
+
 </style>
 </head>
 <body>
@@ -1067,7 +1078,7 @@ html,body{overflow-x:hidden}
     </section>
 
     <div id="statusbar">
-      <span class="cell" id="st-sess">4505 input</span>
+      <span class="cell" id="st-sess">4505</span>
       <span class="sep">|</span>
       <span class="cell" id="st-mode">Ready</span>
       <span class="sep">|</span>
