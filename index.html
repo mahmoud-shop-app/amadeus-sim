@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 160 -->
+<!-- AMADEUS-SIM BUILD 161 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6494,7 +6494,8 @@ function itineraryFare(segments){
     }
   }
   if (!comps.length) return null;
-  const cur = comps[0].fare.currency;
+  /* كل تسعير بيتعرض بعملة المكتب — السوق الأجنبي بيتحوّل بالـBSR من الأول */
+  const cur = (typeof LOCAL_CUR === 'string') ? LOCAL_CUR : comps[0].fare.currency;
   const taxMap = [];
   comps.forEach(c => {
     const conv = v => fxAmount(v, c.fare.currency, cur);
@@ -6561,20 +6562,22 @@ function splitMoney(total, weights){
 
 /* إعادة الإصدار مش إعادة تسعير: لو المستند عليه كوبون مسترد، الأجرة بتيجي من الـTST
    الحالي ناقص نصيب الكوبون المسترد — مش من السوق. بترجّع null لو الحالة مش كده. */
-function carryFareFromTst(P){
+function carryFareFromTst(P, onlyIdx){
   P = P || Sim.pnr;
   if (!P) return null;
   const docCpns = (P.eticket && P.eticket.coupons) ? P.eticket.coupons : null;
   const refundedCpns = docCpns ? docCpns.map((c, i) => (c && c.status === 'R') ? i : -1).filter(i => i >= 0) : [];
   const prevTst = P.tst;
   const airAll = (P.segments || []).filter(sg => !sg.arnk);
-  if (!refundedCpns.length || !prevTst || !prevTst.fare || !prevTst.fare.legShares) return null;
-  const liveIdx = airAll.map((_, i) => i).filter(i => refundedCpns.indexOf(i) < 0);
+  if (!(refundedCpns.length || onlyIdx) || !prevTst || !prevTst.fare || !prevTst.fare.legShares) return null;
+  /* onlyIdx: تسعير سيجمنتات مختارة (FXP/S) — بياخد أنصبة الـTST للسيجمنتات دي بس */
+  const liveIdx = onlyIdx
+    ? onlyIdx.filter(i => i >= 0 && i < airAll.length)
+    : airAll.map((_, i) => i).filter(i => refundedCpns.indexOf(i) < 0);
   if (!liveIdx.length) return null;
   /* الأنصبة دي اتحققت على زوج ذهاب وعودة (سيجمنتين متعاكسين).
      أي شكل تاني بيفضل على مسار التسعير القديم لحد ما يتحقق. */
-  const pairRT = airAll.length === 2 && airAll[0].org === airAll[1].dst && airAll[0].dst === airAll[1].org;
-  if (!pairRT) return null;
+  /* مفيش استثناء لشكل معيّن: أي تشكيلة عندها أنصبة حيّة في الـTST بتتحسب بنفس المنطق */
   /* الـTST ممكن يكون اتكتب بأنصبة السيجمنتات الحية بس (بعد FXE/FXQ)، فبيتطابق مع liveIdx
      مش مع كل السيجمنتات — الحالتين مقبولتين. */
   const alreadyLive = prevTst.fare.legShares.length === liveIdx.length;
@@ -6595,9 +6598,18 @@ function carryFareFromTst(P){
   const liveShares = liveIdx.map(i => Number(shareAt(i) || 0));
   const lbAll = prevTst.fare.legBases || [];
   const liveBases = liveIdx.map((i, k) => ((alreadyLive ? lbAll[k] : lbAll[i]) || prevTst.fare.basis));
+  /* الأنصبة بتتحفظ بطول خط السفر كله (المسترد = 0) عشان ترتيبها يفضل مطابق لترتيب الكوبونات */
+  const alignedShares = airAll.map((_, i) => {
+    const k = liveIdx.indexOf(i);
+    return k >= 0 ? Number(liveShares[k] || 0) : 0;
+  });
+  const alignedBases = airAll.map((sg, i) => {
+    const k = liveIdx.indexOf(i);
+    return k >= 0 ? liveBases[k] : (((prevTst.fare.legBases || [])[i]) || prevTst.fare.basis);
+  });
   const fareC = Object.assign({}, prevTst.fare, {
     base: liveBase, taxes, taxTotal, total: Math.round((liveBase + taxTotal) * 100) / 100,
-    legShares: liveShares, legBases: liveBases, liveSegs: liveLegs,
+    legShares: alignedShares, legBases: alignedBases, liveSegs: liveLegs,
     org: liveLegs[0] ? liveLegs[0].org : prevTst.fare.org,
     dst: liveLegs.length ? liveLegs[liveLegs.length - 1].dst : prevTst.fare.dst
   });
@@ -6646,7 +6658,7 @@ function pricePnr(entry, withTst){
   const pricedSegs = selPos ? selPos.map(n => airLive[n - 1]) : airLive;
   const s = (pricedSegs.filter(sg => !sg.arnk)[0]) || airLive[0] || airAll[0];
   /* إعادة الإصدار مش إعادة تسعير: نفس المنطق في كل مكان بيسعّر (FXP و ATC) */
-  const carried = (!selPos) ? carryFareFromTst(Sim.pnr) : null;
+  const carried = selPos ? carryFareFromTst(Sim.pnr, selPos.map(n => n - 1)) : carryFareFromTst(Sim.pnr);
   let itf;
   if (carried) itf = carried;
   else itf = itineraryFare(pricedSegs);
@@ -8242,13 +8254,21 @@ function ticketOf(P, onlyNum){
   P.eticket = {
     num: num, airline: num.slice(0, 3),
     /* حالة كل كوبون بتتقرا من المستند نفسه (رقم التذكرة)، مش من الحجز ولا من مستند مسافر تاني */
-    coupons: segRefs.map((s, i) => {
-      const dt = s.dt instanceof Date ? s.dt : (parseDDMMM(s.dt) || simNow());
-      const own = (P.docStatus && P.docStatus[normalizeTicketNumber(num)]) || null;
-      const prev = own && own[i] ? own[i] : 'O';
-      return { n: i + 1, org: s.org, dst: s.dst, al: s.al, flt: s.flt, cls: s.cls,
-               dt: ddmmm(dt), dep: s.dep || '0900', basis: f.basis, bag: f.bag, status: prev };
-    }),
+    /* نصيب كل كوبون من الأجرة والضريبة بيتحفظ على المستند وقت الإصدار —
+       أي استرداد أو إعادة إصدار بعده بياخد النصيب ده، مش قسمة متساوية. */
+    coupons: (function(){
+      const shs = (f.legShares && f.legShares.length === segRefs.length) ? f.legShares : null;
+      const taxShs = shs ? splitMoney(f.taxTotal, shs) : null;
+      return segRefs.map((s, i) => {
+        const dt = s.dt instanceof Date ? s.dt : (parseDDMMM(s.dt) || simNow());
+        const own = (P.docStatus && P.docStatus[normalizeTicketNumber(num)]) || null;
+        const prev = own && own[i] ? own[i] : 'O';
+        return { n: i + 1, org: s.org, dst: s.dst, al: s.al, flt: s.flt, cls: s.cls,
+                 dt: ddmmm(dt), dep: s.dep || '0900', basis: f.basis, bag: f.bag, status: prev,
+                 amount: shs ? Math.round(Number(shs[i] || 0) * 100) / 100 : null,
+                 taxAmt: taxShs ? taxShs[i] : null };
+      });
+    })(),
     /* أجرة المستند بنسبة نوع صاحبه: الطفل والرضيع على نسبة من نفس الـfare basis */
     /* المستند هو المرجع: أجرة التذكرة وضرايبها المخزنة وقت الإصدار، وإلا الـTST الحالي */
     base: (rec && rec.base != null) ? rec.base : Math.round(f.base * (PTC_MUL[rec ? rec.ptc : 'ADT'] || 1) * 100) / 100,
@@ -8748,10 +8768,17 @@ function issueExchange(P, ending){
   /* نفس منطق الاسترداد: نصيب كل كوبون من الأجرة والضريبة من أنصبة الـTST لو موجودة،
      وإلا قسمة متساوية — عشان المستند الجديد يساوي اللي فاضل فعلًا. */
   const exchLeg = (P.tst && P.tst.fare && P.tst.fare.legShares) ? P.tst.fare.legShares.slice() : null;
-  const exchMatch = exchLeg && exchLeg.length === nCpAll &&
-    Math.abs(exchLeg.reduce((a, v) => a + v, 0) - (old.base || 0)) < 0.02;
+  /* الأنصبة متحاذية مع الكوبونات (المسترد نصيبه 0) فالمجموع أقل من إجمالي المستند */
+  const exchSum = exchLeg ? exchLeg.reduce((a, v) => a + Number(v || 0), 0) : 0;
+  const exchMatch = !!(exchLeg && exchLeg.length === nCpAll && exchSum > 0 &&
+    exchSum <= (old.base || 0) + 0.02);
   const baseShAll = exchMatch ? exchLeg : couponShares(old.base || 0, nCpAll);
-  const taxShAll = exchMatch
+  /* ضريبة كل كوبون محفوظة على المستند وقت الإصدار — هي المرجع لو موجودة */
+  const docTaxAmts = oldCouponsAll.map(c => (c && c.taxAmt != null) ? Number(c.taxAmt) : null);
+  const taxShAll = (docTaxAmts.length && docTaxAmts.every(v => v != null) &&
+      Math.abs(docTaxAmts.reduce((a, v) => a + v, 0) - (old.taxTotal || 0)) < 0.02)
+    ? docTaxAmts
+    : exchMatch
     ? (function(){
         const cents = Math.round((old.taxTotal || 0) * 100);
         const totalBase = baseShAll.reduce((a, v) => a + v, 0) || 1;
