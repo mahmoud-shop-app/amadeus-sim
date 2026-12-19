@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 101 -->
+<!-- AMADEUS-SIM BUILD 103 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5020,6 +5020,12 @@ let TEACH_MODE = false;
 
 /* key → [كود الرسالة, الشرح العربي] */
 const COND = {
+  'NAMES EXCEED 9 - NEED CORPORATION/GROUP NAME': [2887, 'الحجز العادي بياخد 9 مسافرين. لعشرة أو أكتر لازم حجز مجموعة: NG<عدد><اسم> الأول.'],
+  'GROUP RESTRICTED':                 [2115,  'إصدار تذاكر المجموعة مش في المحاكي: بيتعمل مع شركة الطيران بره الشاشة. المحاكي بيقف عند TST المجموعة مسعّر مع الـtour code والـendorsement.'],
+  'NEED GROUP NAME':                  [1980,  'محتاج اسم مجموعة على الحجز: NG<عدد المسافرين><اسم المجموعة>.'],
+  'RESTRICTED/NEED GROUP NAME':       [3085,  'بيع المجموعة محتاج اسم مجموعة الأول: NG<عدد><اسم>.'],
+  'CHECK NUMBER IN GROUP':            [2605,  'عدد الأسماء بيعدّي عدد مسافري المجموعة.'],
+  'GROUP NOT APPLICABLE':             [2113,  'مفيش اسم مجموعة على الحجز، فالأمر ده مش منطبق.'],
   'NO PNR IN AAA':                    [87,    'مفيش حجز مفتوح في الشاشة. لو الحجز محفوظ، اكتب RT والريسورد لوكيتر بتاعه (٦ حروف) عشان تفتحه.'],
   'NEED AVAILABILITY DISPLAY':        [43,    'مفيش شاشة توفر على الشاشة. اعمل AN الأول (مسار + تاريخ)، وبعدها بيع أو اعرض.'],
   'INVALID FORMAT':                   [1,     'الصيغة مش من صيغ الإدخال المعروفة. راجع الأمر والحقول اللي بعده.'],
@@ -5377,17 +5383,22 @@ function cmdSS(entry){
   const gm = /^SS(\d{1,2})([A-Z])(\d{1,2})\/(SG|PG)$/.exec(entry);
   if (gm){
     if (!Sim.pnr.groupName) return bad('RESTRICTED/NEED GROUP NAME', 'بيع المجموعة محتاج اسم مجموعة الأول: NG<عدد><اسم>.');
-    const n = Number(gm[1]);
-    const seg = Sim.pnr.segments[Number(gm[3]) - 1];
-    if (!seg) return bad('INVALID LINE NUMBER', 'مفيش سيجمنت بالرقم ' + gm[3] + '. اعرض الحجز وشوف أرقام السيجمنتات.');
-    seg.cls = gm[2];
-    seg.pax = n;
-    seg.status = gm[4] === 'SG' ? 'DK' : 'DW';
-    Sim.pnr.logChange('OS', 'GROUP ' + gm[4] + ' ' + n + gm[2] + ' S' + gm[3]);
-    ev('SS', { group: gm[4], pax: n, cls: gm[2] });
-    return ok(Sim.pnr.display(),
-      (gm[4] === 'SG' ? 'بيع مجموعة' : 'قائمة انتظار مجموعة') + ': ' + n + ' كرسي في الدرجة ' + gm[2] + ' على السيجمنت ' + gm[3] + '. ' +
-      'سعر المجموعة بيتحسب بإيدك — مفيش تسعير أوتوماتيك للمجموعات. راجع تأكيد الشركة قبل ما تسعّر.');
+    if (!Sim.lastDisplay) return bad('NEED AVAILABILITY DISPLAY', 'بيع المجموعة بياخد سطر من شاشة التوافر. اعمل AN الأول، وبعدها SS<عدد><درجة><سطر>/SG.');
+    const n = Number(gm[1]), cls = gm[2], line = Number(gm[3]);
+    const row = Sim.lastDisplay.rows.find(x => x.line === line);
+    if (!row) return bad('CHECK SEGMENT ENTRY', 'مفيش سطر بالرقم ' + line + ' في شاشة التوافر اللي على الشاشة.');
+    /* درجة المجموعة بتيجي من الشركة، فمش لازم تكون معروضة على السطر */
+    /* بيع المجموعة طلب — مش محتاج الكراسي تكون معروضة كلها على السطر */
+    const seg = {al:row.al, flt:row.flt, cls, dt:row.dt || Sim.lastDisplay.dt, org:row.org || Sim.lastDisplay.org,
+      dst:row.dst || Sim.lastDisplay.dst, status: gm[4] === 'SG' ? 'DK' : 'DW', pax:n,
+      term:row.term, dep:row.dep, arr:row.arr, arrNext:row.arrNext, eqp:row.eqp};
+    Sim.pnr.addSegment(seg);
+    row.seats[cls] = Math.max(0, row.seats[cls] - n);
+    Sim.pnr.logChange('OS', 'GROUP ' + gm[4] + ' ' + n + cls + ' ' + ddmmm(seg.dt) + ' ' + seg.org + seg.dst);
+    ev('SS', { group: gm[4], pax: n, cls });
+    return ok(Sim.pnr.rpLine(Sim.pnr.locator) + '\n' + sellEcho(seg, Sim.pnr.segments.length + Sim.pnr.names.length) + '\n     SEE RTSVC',
+      (gm[4] === 'SG' ? 'بيع مجموعة' : 'قائمة انتظار مجموعة') + ': ' + n + ' كرسي في الدرجة ' + cls + ' على سطر ' + line + ' من التوافر. ' +
+      'سعر المجموعة بيتحسب بإيدك على الـTST — مفيش تسعير أوتوماتيك للمجموعات.');
   }
 
   // Direct sell: normal count at the end; PE before the count requests waitlist.
@@ -5723,6 +5734,9 @@ function endTransaction(entry, redisplay){
   const loc = Sim.pnr.locator;
   Sim.pnr.history.push({entry, at:simNow(), receivedFrom:Sim.pnr.receivedFrom, original, changes});
   Sim.saved[loc] = clonePnr(Sim.pnr);
+  /* جوه دورة الطابور: العنصر المفتوح بياخد نسخة الحفظ، وإلا التعديل يضيع عند الانتقال */
+  if (Sim.queueMode && Sim.queueMode.items && Sim.queueMode.items[0] && Sim.queueMode.items[0].loc === loc)
+    Sim.queueMode.items[0].record = clonePnr(Sim.pnr);
   const shown = Sim.pnr.display();
   Sim.lastLocator = loc;
   if (!redisplay) Sim.pnr = new PNR();
@@ -5761,6 +5775,12 @@ function cmdET(entry){ return endTransaction(entry, false); }
 /* ---------------- RT : استرجاع ---------------- */
 function cmdRT(entry){
   if (entry === 'RTTN') return cmdRTTN();
+  /* RTW: عرض الأسماء وخط السفر — إدخال موثّق على صفحة حجز المجموعة */
+  if (entry === 'RTW'){
+    if (!Sim.pnr || (!Sim.pnr.names.length && !Sim.pnr.segments.length && !Sim.pnr.groupName))
+      return bad('NO PNR IN AAA', 'مفيش حجز مفتوح في الشاشة.');
+    return ok(Sim.pnr.display(), 'RTW بيعرض الأسماء وخط السفر على الحجز المفتوح.');
+  }
   const requested = /^RT\s*((?:TN|[ABFGJKNR])(?:\s*,\s*(?:TN|[ABFGJKNR]))*)$/.exec(entry);
   if (requested) return cmdRTPartial(requested[1].split(',').map(s => s.trim()));
   const numbered = /^RT([0-9]{1,3})$/.exec(entry);
@@ -6509,8 +6529,15 @@ function cmdTTP(entry){
   if (typeof ticketOf === 'function'){ P.eticket = null; ticketOf(P); }
   const still = names.map((_, i) => i + 1).filter(i => !P.issuedPax[i]);
   P.ticketComplete = still.length === 0;
+  /* رضيع لوحده: مفيش مصدر لنص الرفض، فبنطبع ملاحظة تدريب واضحة فوق النتيجة */
+  const onlyInfant = P.names.length > 0 && P.names.every(n => String(n.ptc || 'ADT').toUpperCase() === 'INF');
   const issuedNow = targets.map(i => 'P' + i + ' ' + P.issuedPax[i]).join(' / ');
   ev('TTP', { tickets: issuedNow, al: s.al, total: t.total, currency: t.currency });
+  const note = onlyInfant
+    ? 'TRAINING NOTE - an infant cannot travel without an adult; this record would not be accepted in a real booking.\n'
+    : '';
+  if (note) return good(note + P.display(),
+    'ملاحظة تدريب: الرضيع ما بيسافرش لوحده — لازم يكون معاه شخص بالغ على نفس الحجز. ده مش رفض من أماديوس، ده تنبيه إن الحجز بالشكل ده مش مقبول في الواقع.');
   return good(P.display(),
     'التذكرة اتصدرت لـ ' + issuedNow + '. لاحظ خط FA — ده رقم التذكرة الإلكترونية، و FB بيقول إنها اتصدرت بأمر TTP. ' +
     'من اللحظة دي الاسم مينفعش يتغير، و FA مينفعش يتلغي.' +
@@ -7415,7 +7442,17 @@ function tktBlock(tk,recordLocator){
   } else {
     L.push('TOTAL ' + tk.currency + ' ' + tk.total.toFixed(2));
   }
-  L.push('/FC ' + tk.coupons.map(c => c.org + c.al + ' ' + c.dst + ' ' + c.basis).join(' / '));
+  /* سطر /FC بيحمل المبالغ: نص الأجرة على كل كوبون والـNUC الإجمالي — مش أسماء الدرجات بس */
+  if (tk.coupons.length){
+    const per = Math.round((tk.base / tk.coupons.length) * 100) / 100;
+    let fc = '';
+    tk.coupons.forEach((c, i) => {
+      fc += (i === 0 ? c.org + ' ' + c.al + ' ' + c.dst + ' ' + per.toFixed(2) + ' ' : c.al + ' ' + c.dst + per.toFixed(2) + ' ');
+    });
+    L.push('/FC ' + fc.trim() + 'NUC' + Number(tk.base).toFixed(2) + 'END ROE1.00');
+  } else {
+    L.push('/FC ' + tk.basis);
+  }
   L.push('C..END ROE1.00');
   L.push('FE ' + (tk.fe || 'NONREFUNDABLE'));
   L.push('FP ' + (tk.fopOld ? 'O/' + tk.fopOld : tk.fop));
@@ -8004,12 +8041,17 @@ function refundRecord(P, tk, opts){
   const person = own ? P.names[own.pax - 1] : null;
   const docPax = person ? ((person.last || '') + '/' + (person.first || '') + (person.title ? ' ' + person.title : '')).trim() : paxLabelOf(P);
   const cancelFee = penaltyAmount(tk.family, 'CXL', tk.currency);
+  /* كوبون واحد = قيمته هو: نصيبه من الأجرة والضرايب */
+  const nCp = Math.max(1, (tk.coupons || []).length);
+  const share = opts.coupon != null ? 1 / nCp : 1;
   const rec = {
     pax: docPax, paxNum: own ? own.pax : null, ticket: tk,
-    issued: tk.issued, doc: tk.num, cpns: tk.coupons.length,
-    farePaid: tk.base, fareUsed: 0, taxRefund: tk.taxTotal, penalty: 0,
+    issued: tk.issued, doc: tk.num, cpns: opts.coupon != null ? 1 : tk.coupons.length,
+    coupon: opts.coupon != null ? opts.coupon : null,
+    farePaid: Math.round(tk.base * share * 100) / 100, fareUsed: 0,
+    taxRefund: Math.round(tk.taxTotal * share * 100) / 100, penalty: 0,
     commission: 0, fop: tk.fop, currency: cur, atc: !!opts.atc,
-    taxes: tk.taxes.map(t => ({ code: t.code, amount: t.amount, refund: t.amount })),
+    taxes: tk.taxes.map(t => ({ code: t.code, amount: Math.round(t.amount * share * 100) / 100, refund: Math.round(t.amount * share * 100) / 100 })),
     edited: {}, processed: false, remark: null, waiver: null, intl: true
   };
   if (opts.penalty != null) rec.penalty = opts.penalty;
@@ -8141,6 +8183,9 @@ function cmdTRF(entry, P){
   }
   if (!tk) tk = ticketAnywhere(P);
   const opts = { atc: /\/ATC/.test(raw), full: /\/FULL/.test(raw), taxOnly: /\/TAX/.test(raw), emd: /\/EMD/.test(raw) };
+  /* TRF/C<n> بيسدد كوبون واحد بس — مش المستند كله */
+  const cpSel = /\/C(\d+)/.exec(raw);
+  if (cpSel) opts.coupon = Number(cpSel[1]);
   const cp = /\/CP([\d.]+)([AP]?)/.exec(raw);
   if (cp) opts.penalty = Number(cp[1]);
   if (!tk) return bad('TICKET NOT FOUND',
@@ -8150,6 +8195,12 @@ function cmdTRF(entry, P){
   if (!tk.refundable && !/\/ATC\/INV/.test(raw) && !/WA/.test(raw))
     return bad('REFUND NOT PERMITTED - NON REFUNDABLE FARE',
       'قاعدة السعر ' + tk.basis + ' غير قابلة للاسترداد. الحل: استرداد لا إرادي (TRF/L6/ATC/INV) أو waiver من شركة الطيران (TRFU/WA<كود>).');
+  if (opts.coupon != null){
+    if (!(opts.coupon >= 1 && opts.coupon <= tk.coupons.length))
+      return bad('INVALID SEGMENT SELECT', 'التذكرة فيها ' + tk.coupons.length + ' كوبون. TRF/C<رقم الكوبون> من 1 لـ ' + tk.coupons.length + '.');
+    const c = tk.coupons[opts.coupon - 1];
+    if (c && c.status === 'R') return bad('REFUND ALREADY PROCESSED', 'الكوبون ده اتعمله استرداد بالفعل.');
+  }
   const rec = refundRecord(P, tk, opts);
   P.refund = rec;
   if (opts.atc && opts.full){
@@ -8253,12 +8304,19 @@ function processRefund(P, rec, how){
   const tk = rec.ticket || P.eticket || P.oldTicket;
   rec.processed = true;
   if (tk){
-    tk.coupons.forEach(c => { c.status = 'R'; });
-    tk.refunded = true;
-    setDocCoupons(P, tk.num, tk.coupons.map(c => 'R'));
+    if (rec.coupon){
+      /* كوبون واحد بس: الباقي بيفضل O، والتذكرة مش بتبقى مستردة غير لما كل الكوبونات تبقى R */
+      const c = tk.coupons[rec.coupon - 1];
+      if (c) c.status = 'R';
+      tk.refunded = tk.coupons.every(x => x.status === 'R');
+    } else {
+      tk.coupons.forEach(c => { c.status = 'R'; });
+      tk.refunded = true;
+    }
+    setDocCoupons(P, tk.num, tk.coupons.map(c => c.status || 'O'));
   }
-  /* خط FA بتاع المستند ده بس هو اللي بيتحول ET→ER */
-  if (P.fareLines && tk) P.fareLines.forEach(l => {
+  /* خط FA بيتحول ET→ER لما المستند كله يبقى مسترد */
+  if (P.fareLines && tk && !rec.coupon) P.fareLines.forEach(l => {
     if (String(l.text || '').indexOf(tk.num) >= 0) l.text = String(l.text).replace('/ET', '/ER');
   });
   const total = refundTotal(rec);
@@ -8884,7 +8942,8 @@ function tsmBlock(P, t){
   L.push('TOTAL      ' + money(t.cur, t.amount));
   const fops = (t.fops && t.fops.length) ? t.fops : [t.fop || 'NONREF'];
   fops.forEach(f => L.push('FP  ' + f));
-  L.push('EMD STATUS  ' + (t.refunded ? 'REFUNDED EMD ' + t.emd : (t.emd ? 'ISSUED EMD ' + t.emd : 'OPEN')));
+  L.push('EMD STATUS  ' + (t.voided ? 'VOID EMD ' + t.emd
+    : (t.refunded ? 'REFUNDED EMD ' + t.emd : (t.emd ? 'ISSUED EMD ' + t.emd : 'OPEN'))));
   return L.join('\n');
 }
 
