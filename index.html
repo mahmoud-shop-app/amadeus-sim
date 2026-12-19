@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 129 -->
+<!-- AMADEUS-SIM BUILD 130 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5215,6 +5215,7 @@ const COND = {
   'NO SEAT REQUEST':                  [1703,  'مفيش طلب كرسي على الحجز.'],
   'CLASS NOT AVAILABLE':              [2618,  'الدرجة/كلاس الحجز مش متاحة على الرحلة دي.'],
   'QUEUE EMPTY':                      [104,   'الطابور فاضي.'],
+  'SAME SEGMENT DATE':                [9388,  'التاريخ المطلوب هو نفس تاريخ السيجمنت — مفيش تغيير اتعمل.'],
   'NO DISPLAY':                       [9100,  'مفيش شاشة معروضة قبل الأمر ده.'],
   'NO HELP FOR THIS ENTRY':           [506,   'مفيش صفحة مساعدة للإدخال ده.'],
   'NO PREVIOUS ENTRY':                [9100,  'مفيش إدخال سابق ترجع له.'],
@@ -6923,6 +6924,10 @@ function cmdSB(entry){
   const el = parseInt(m[2], 10);
   const s = segByElement(Sim.pnr, el);
   if (!s) return bad('SEGMENT DOES NOT EXIST', 'مفيش سيجمنت بالرقم ده. الأرقام هي نفس أرقام RT.');
+  /* نفس التاريخ: مفيش تغيير — نسكت على السجل ونسيب السيجمنت زي ما هو */
+  const oldDt = s.dt instanceof Date ? s.dt : parseDDMMM(s.dt);
+  if (oldDt && oldDt.toDateString() === dt.toDateString())
+    return bad('SAME SEGMENT DATE', 'السيجمنت ' + el + ' على ' + ddmmm(dt) + ' بالفعل — مفيش تغيير اتعمل على السجل.');
   s.dt = dt;
   Sim.pnr.logChange('CS', (s.al + ' ' + s.flt + ' ' + s.org + s.dst + ' ' + ddmmm(dt)).trim());
   if (Sim.pnr.tst) Sim.pnr.tst = null;
@@ -7574,6 +7579,7 @@ function queueWork(q){
     return ok('QUEUE CYCLE COMPLETE');
   }
   Sim.queueMode=q;
+  Sim.lastQueue=q;
   const p=queuePnr(q.items[0]);
   Sim.pnr=p; Sim.lastLocator=p.locator;
   return ok(`${queueLabel(q)}  ${q.items.length} REMAINING\n${p.display()}`);
@@ -7600,7 +7606,9 @@ function queueEntry(entry){
     const n=Number(m[1]), c=m[2] || '0';
     return getQueueCounts(q=>q.n===n && (c==='E' || (c==='A' ? q.items.length>0 : q.c===Number(c))));
   }
-  if (entry==='QC' || entry==='QCC') return getQueueCounts(q=>q.c===0);
+  /* QC من غير فئة = كل الطوابير اللي عليها شغل، أي فئة — عشان مايقولش صفر والطابور فيه ريكوردات */
+  if (entry==='QC') return getQueueCounts(()=>true);
+  if (entry==='QCC') return getQueueCounts(q=>q.c===0);
   if (entry==='QCA') return getQueueCounts(q=>q.c===0 && q.items.length>0);
   if ((m=/^QE([0-9]{1,2})(?:C([0-9]{1,2}))?(?:-([A-Z0-9]{2,8}))?$/.exec(entry))){
     /* QE<q>-RT[<locator>] بيسيب الحجز مفتوح، و QE<q>-<locator> بياخد نسخة محفوظة */
@@ -7632,6 +7640,8 @@ function queueEntry(entry){
     let q=Sim.queueMode;
     /* QD من غير دورة مفتوحة: بيدخل على الطابور اللي اتعرض بـ QV، مش يقول فاضي وهو فيه عنصر */
     if (!q && entry==='QD' && Sim.queueViewQueue && Sim.queueViewQueue.items.length) q=Sim.queueViewQueue;
+    /* بعد ما دورة الطابور تخلص، QD/QI لسه بيشتغلوا على نفس الطابور اللي كنت فيه */
+    if (!q && Sim.lastQueue && Sim.lastQueue.items.length) q=Sim.lastQueue;
     if (!q || !q.items.length) return bad('QUEUE EMPTY', 'Start a training queue with QS first.');
     /* تعديلات من غير ER بتضيع لما تنتقل — بنحذّر بس ومش بنحفظ */
     const unsaved = queueUnsaved(q);
@@ -8074,13 +8084,33 @@ function cmdTTK(entry, P){
     return ok(tstEditBlock(P) + '\nNVA ' + v);
   }
   if (/^TTK\/O/.test(entry)){
-    const rest = entry.replace(/^TTK\/O\s*/, '');
+    const rest = entry.replace(/^TTK\/O\s*/, '').trim();
     if (!rest){
       (t.exchTaxes || []).forEach(x => { x.amount = 0; x.letter = 'O'; });
-      return ok(tstEditBlock(P), 'TTK/O من غير مبلغ بيمسح الضرايب القديمة كلها — بتستخدمها قبل ما تضيف ضريبة جديدة بـ TTK/O <المبلغ> <الكود>.');
+      t.penalty = 0;
+      return ok(tstEditBlock(P), 'TTK/O من غير مبلغ بيمسح الضرايب القديمة كلها والغرامة — بتستخدمها قبل ما تضيف ضريبة جديدة بـ TTK/O <المبلغ> <الكود>.');
+    }
+    /* TTK/O PEN — غرامة التغيير. من غير مبلغ: بتتاخد من قاعدة الأجرة (نفس الرقم اللي في FWR)،
+       وبمبلغ صريح (TTK/O PEN3500) بتتحسب بالمبلغ اللي انت كتبته.
+       الكارت بيقول TTK/O [amt code]، والـPEN هو الكود اللي بيمثل الغرامة. */
+    const pen = /^PEN\s*([\d.]+)?$/i.exec(rest) || /^([\d.]+)\s*PEN$/i.exec(rest);
+    if (pen){
+      const dom = (P.segments || []).length > 0 && (P.segments || []).every(g => isDomesticRoute(g.org, g.dst));
+      const auto = (typeof penaltyAmount === 'function') ? penaltyAmount(t.fare && t.fare.family, 'CHG', t.currency, dom) : 0;
+      const amt = pen[1] !== undefined ? Number(pen[1]) : auto;
+      if (!isFinite(amt) || amt < 0) return bad('INVALID FORMAT', 'TTK/O PEN<amount> — مثال: TTK/O PEN3500');
+      if (pen[1] === undefined && !amt)
+        return bad('INVALID FORMAT', 'مفيش قاعدة أجرة أقرا منها الغرامة. اكتب المبلغ صريح: TTK/O PEN<amount>.');
+      t.penalty = amt;
+      t.exchTotal = Math.round(((t.fare && t.fare.total) || 0) + amt) * 100 / 100;
+      (t.exchTaxes || (t.exchTaxes = [])).push({ letter: 'X', code: 'OB', amount: amt });
+      return ok(tstEditBlock(P),
+        'الغرامة دخلت في الـTST: ' + money(t.currency, amt) + '. الإجمالي بقى ' + money(t.currency, t.exchTotal) +
+        ' (أجرة + ضرايب + غرامة)، والـTTP هيصدر التذكرة الجديدة بالمبلغ ده.' +
+        (pen[1] === undefined ? ' المبلغ متاخد من قاعدة الأجرة، نفس الرقم اللي بيظهر في FWR.' : ''));
     }
     const mm = /^([\d.]+)\s*([A-Z]{2})$/.exec(rest);
-    if (!mm) return bad('INVALID FORMAT', 'TTK/O <amount> <tax code> — مثال: TTK/O 405 EG');
+    if (!mm) return bad('INVALID FORMAT', 'TTK/O <amount> <tax code> — مثال: TTK/O 405 EG · وللغرامة: TTK/O PEN أو TTK/O PEN<amount>');
     (t.exchTaxes || (t.exchTaxes = [])).push({ letter: 'O', code: mm[2], amount: Number(mm[1]) });
     return ok(tstEditBlock(P));
   }
@@ -8187,7 +8217,9 @@ function issueExchange(P, ending){
   /* لو الغرامة اتخصمت خلاص على المستند ده (استرداد كوبون قبله)، التبادل ماياخدهاش تاني:
      العميل مايدفعش غرامة الإلغاء مرتين على نفس المستند. */
   const penaltyAlready = !!(P.penaltyCharged && P.penaltyCharged[(typeof normalizeTicketNumber === 'function' ? normalizeTicketNumber(old.num) : String(old.num || ''))]);
-  const changeFee = penaltyAlready ? 0 : Math.max(0, Math.round((adcRaw - fareTotal) * 100) / 100);
+  const changeFee = penaltyAlready ? 0
+    : (t.penalty != null ? Math.max(0, Math.round(Number(t.penalty) * 100) / 100)
+                         : Math.max(0, Math.round((adcRaw - fareTotal) * 100) / 100));
   const adc = Math.round((liveBase + liveTax + changeFee) * 100) / 100;
   P.oldTicket = Object.assign({}, old, {
     coupons: old.coupons.map(c => Object.assign({}, c, { status: (c && c.status === 'R') ? 'R' : 'E' })),
