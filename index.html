@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 190 -->
+<!-- AMADEUS-SIM BUILD 191 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7377,6 +7377,8 @@ function cmdTTP(entry){
     /* سطور المستند بتتحفظ وقت الإصدار: الأجرة والضرايب وعدد الكوبونات.
        الاسترداد وTQT بيقروا من هنا — مش من الـTST اللي ممكن يتغيّر بعد كده. */
     P.tickets.push({ pax: paxNum, num: tkt, amount, ptc, segs: chosen.slice(),
+      family: (own.fare && own.fare.family) || null,
+      segKey: (typeof segKeyOf === 'function') ? segKeyOf(P.segments) : null,
       /* الأجرة = المبلغ اللي على الورقة ناقص ضرايبها — تفضل مطابقة للمبلغ المطبوع على أي مسار */
       base: Math.round((Number(amount) - Number(own.fare.taxTotal || 0)) * 100) / 100,
       taxTotal: Math.round(Number(own.fare.taxTotal) * 100) / 100,
@@ -9013,9 +9015,17 @@ function issueExchange(P, ending){
   const penaltyAlready = !!(P.penaltyCharged && P.penaltyCharged[(typeof normalizeTicketNumber === 'function' ? normalizeTicketNumber(old.num) : String(old.num || ''))]);
   /* الغرامة على المستند مرة واحدة. لو الـTST محدد غرامة، هي المرجع.
      وإلا الفرق بين إجمالي السجل (كل المسافرين) وإجمالي الـTST — يعني الزيادة اللي على السجل. */
+  const r2f = v => Math.max(0, Math.round(Number(v) * 100) / 100);
+  /* الغرامة على كل مستند لوحده. لو الـTST مسجّلش غرامة (تسعير FXP بعد تعديل، مش FXQ/FXO)
+     بناخد نفس غرامة قاعدة السعر اللي FXE بيعرضها — وإلا التلميذ يشوف PENALTY في FXE
+     ومايتحصّلش حاجة على التذكرة. ولو الرحله ما اتغيّرتش مفيش غرامة أصلًا. */
+  const itinChanged = (typeof itineraryChangedSinceTicket === 'function') ? itineraryChangedSinceTicket(P, old) : true;
+  const famOld = old.family || (t.fare && t.fare.family) || null;
+  const rulePenalty = (itinChanged && typeof penaltyAmount === 'function' && famOld)
+    ? r2f(penaltyAmount(famOld, 'CHG', old.currency, !ticketIntl(P, old))) : 0;
   const changeFee = penaltyAlready ? 0
-    : (t.penalty != null ? Math.max(0, Math.round(Number(t.penalty) * 100) / 100)
-                         : Math.max(0, Math.round((adcRaw - (t.total != null ? t.total : fareTotal)) * 100) / 100));
+    : (t.penalty != null ? r2f(t.penalty)
+      : (t.exchTotal != null ? r2f(adcRaw - (t.total != null ? t.total : fareTotal)) : rulePenalty));
   const adc = Math.round((liveBase + liveTax + changeFee) * 100) / 100;
   P.oldTicket = Object.assign({}, old, {
     coupons: old.coupons.map(c => Object.assign({}, c, { status: (c && c.status === 'R') ? 'R' : 'E' })),
@@ -9054,6 +9064,7 @@ function issueExchange(P, ending){
     total: adc, currency: t.currency, basis: t.fare.basis, issued: dmy(), office: OFFICE,
     fop: 'O/' + old.fop, fopOld: old.fop, fareLetter: 'R', adc: adc === 0 ? 'NOADC' : null,
     foLine: P.foLine, refundable: !!t.fare.refundable, family: t.fare.family,
+    segKey: segKeyOf(P.segments),
     /* الغرامة اللي دخلت في إجمالي التذكرة الجديدة — بتظهر عشان الأرقام تتحسب */
     penalty: changeFee,
     /* سطر FE بيتاخد من أجرة التذكرة الجديدة، مش من الأجرة القديمة */
@@ -9093,6 +9104,7 @@ function issueExchange(P, ending){
     /* سطور المستند الجديد بتتحفظ معاه: الأجرة = الإجمالي ناقص الضرايب (فالغرامة جوه الأجرة)،
        والاسترداد بيبدأ من قيمة المستند كاملة — مش من الـTST. */
     P.tickets.push({ pax: paxNo, num: newNum, amount: nt.total, ptc: ownRec ? ownRec.ptc : 'ADT',
+      family: nt.family, segKey: segKeyOf(P.segments),
       base: Math.round((Number(nt.total) - Number(nt.taxTotal || 0)) * 100) / 100,
       taxTotal: Math.round(Number(nt.taxTotal || 0) * 100) / 100,
       coupons: (nt.coupons || []).length,
@@ -9177,7 +9189,22 @@ function issueExchange(P, ending){
 
 /* ---------- ATC ---------- */
 /* هل خط السفر اتغير بعد ما التذكرة اتصدرت؟ (نفس الرحلات والتواريخ والدرجات = مش متغير) */
+/* بصمة خط السفر وقت الإصدار: بتتحفظ على المستند، فالتغيير بيتقاس بالحقيقة
+   مش بكوبونات المستند اللي بتتبني من الـTST الجديد. */
+function segKeyOf(segs){
+  return (segs || []).filter(s => s && !s.arnk).map(s => {
+    const d = (s.dt instanceof Date) ? ddmmm(s.dt) : String(s.dt || '');
+    return [s.org, s.dst, s.al, s.flt, s.cls, d].join('|');
+  }).join(';');
+}
 function itineraryChangedSinceTicket(P, tk){
+  /* البصمة ممكن تكون على سجل المستند مش على نسخة العرض */
+  let key = tk ? tk.segKey : null;
+  if (key == null && tk && tk.num && typeof normalizeTicketNumber === 'function'){
+    const rec = (P.tickets || []).find(x => normalizeTicketNumber(x.num) === normalizeTicketNumber(tk.num));
+    if (rec && rec.segKey != null) key = rec.segKey;
+  }
+  if (key != null) return key !== segKeyOf(P.segments);
   const cp = tk.coupons || [];
   const segs = (P.segments || []).filter(s => !s.arnk);
   if (cp.length !== segs.length) return true;
@@ -9239,7 +9266,8 @@ function atcNumbers(P, target){
   const mul = paxName ? (PTC_MUL[paxPtc(paxName)] || 1) : 1;
   const r2x = v => Math.round(Number(v) * 100) / 100;
   const newBase = r2x(fare.base * mul), newTax = fare.taxTotal, newTotal = r2x(newBase + newTax);
-  const penalty = penaltyAmount(tk.family, 'CHG', tk.currency, !ticketIntl(P, tk));
+  const famTk = tk.family || (fare && fare.family) || null;
+  const penalty = penaltyAmount(famTk, 'CHG', tk.currency, !ticketIntl(P, tk));
   const r2 = v => Math.round(Number(v) * 100) / 100;
   const diff = r2(newTotal - oldTotal);
   const grand = r2(diff + penalty);
@@ -9329,6 +9357,18 @@ function cmdATCPrice(entry, P){
   if (!n) return bad('NO FARE FOR ITINERARY', 'مفيش سعر مسجّل للمسار/الدرجة دي في المحاكي.');
 
   if (informative){
+    /* ريكورد بأكتر من مستند: بلوك لكل راكب — مقارنة أساس راكب بمسار راكب تاني مالهاش معنى */
+    const docPax = (P.tickets || []).map(x => Number(x.pax)).filter(x => x > 0).sort((a, b) => a - b);
+    if (!target && docPax.length > 1){
+      const blocks = [];
+      docPax.forEach(pn => {
+        const nn = atcNumbers(P, pn);
+        if (nn) blocks.push('P' + pn + '  ' + docOwnerLabel(P, nn.tk) + '\n' + fxeBlock(P, nn, false));
+      });
+      if (blocks.length) return ok(blocks.join('\n\n'),
+        'الريكورد فيه ' + docPax.length + ' مستندات، فالعرض بلوك لكل راكب — كل مستند بيتقارن بأساسه هو. ' +
+        'لراكب واحد: FXE/P<رقمه>.');
+    }
     return ok(fxeBlock(P, n, false),
       'ATC بيعرض الفرق قبل أي إصدار: الأجرة القديمة والجديدة، الضريبة، فرق التذكرة، الغرامة، الإجمالي، والتحصيل الزيادة أو القيمة المتبقية. ' +
       'دي تسعيرة معلومات بس — مفيش TST بيتحفظ. لو الأرقام مناسبة اكتب FXQ أو FXO.');
@@ -10347,6 +10387,40 @@ function atcEntry(entry){
     /* TTP/P<n> في إعادة الإصدار: المستند بيتاخد لصاحب الرقم، مش لآخر تذكرة */
     const paxPick = /\/P(\d+)/.exec(entry);
     if (paxPick && P.tst) P.tst.paxTarget = Number(paxPick[1]);
+    /* إعادة الإصدار على ريكورد بأكتر من راكب: كل مستند بيتبدّل لوحده — كل راكب
+       بتذكرته وغرامته. من غير اللوب ده كان بيعيد إصدار راكب واحد بس والباقي
+       يفضلوا على إيتامهم القديمة، والتلميذ يحسب إن الأسرة كلها اتعادت. */
+    /* مين بيتبدّل: TTP/P<n> بيحدد راكب، FXQ/FXO/P<n> كمان، وFO مكتوب بإيد الوكيل
+       بيحدد المستند. غير كده الريكورد كله اتعاد تسعيره فكل راكب ليه تذكرة جديدة. */
+    let foPax = null;
+    if (P.foManual && P.foLine){
+      const fm = /(\d{3}-?\d{10})/.exec(String(P.foLine));
+      if (fm){
+        const frec = (P.tickets || []).find(x => normalizeTicketNumber(x.num) === normalizeTicketNumber(fm[1]));
+        if (frec && frec.pax != null) foPax = Number(frec.pax);
+      }
+    }
+    const pickPax = paxPick ? Number(paxPick[1]) : (P.tst && P.tst.paxTarget ? Number(P.tst.paxTarget) : foPax);
+    const needPax = pickPax ? [pickPax] : (P.names || []).map((_, i) => i + 1).filter(n =>
+      P.issuedPax && P.issuedPax[n] &&
+      !(typeof ticketIsVoided === 'function' && ticketIsVoided(P, P.issuedPax[n])) &&
+      !(P.reissuedPax && P.reissuedPax[n]));
+    if (needPax.length > 1){
+      const done = [];
+      let last = null;
+      for (const n of needPax){
+        if (P.tst) P.tst.paxTarget = n;
+        last = issueExchange(P, ending);
+        if (!last || last.cls === 'err') break;
+        done.push('P' + n + ' ' + ((P.tickets || []).find(x => x.pax === n) || {}).num);
+      }
+      if (!last) return bad('NO TICKET TO EXCHANGE', 'مفيش تذكرة قديمة.');
+      if (last.cls === 'err') return last;
+      const head = 'REISSUED ' + done.length + ' OF ' + needPax.length + ' DOCUMENT(S): ' + done.join(' / ');
+      return { cls: last.cls, out: head + '\n' + last.out,
+        explain: 'كل مستند اتبدّل لوحده: الغرامة والفرق اتحسبوا لكل راكب على حدة، والتقرير (TJQ) فيه سطر EXCH لكل تذكرة جديدة.' +
+          (last.explain ? ' ' + last.explain : '') };
+    }
     const res = issueExchange(P, ending);
     if (res.cls === 'err') return res;
     if (withEmd){
