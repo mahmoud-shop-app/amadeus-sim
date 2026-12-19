@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 111 -->
+<!-- AMADEUS-SIM BUILD 112 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -2453,6 +2453,13 @@ const ENTRIES = [
     ex:'SRVGML/S2',
     note:'The airline answers an SSR. HE SSR lists every code in this build.',
     status:'v', src:SRC.ssrGuide, srcName:'Reservations essentials' },
+
+  { code:'XBAG', handler:'XBAG', cat:'pnr',
+    en:'Excess baggage: the paid service sold from the FXK catalogue',
+    syn:'SRXBAG<airline><status><count>-<free text>[/S<seg>][/P<pax>]   |   FXK then FWK<n>',
+    ex:'SRXBAGMSHK1-EXTRA BAG 23KG/P1',
+    note:'The text after the dash is mandatory. FXG prices it from the catalogue and TTM issues the EMD. EGS lists every sellable code.',
+    status:'v', src:SRC.service, srcName:'How to add Special Service Requests (Cryptic)' },
 
   { code:'GRPF', handler:'GRPF', cat:'pnr',
     en:'Group fare SSR: the free text the airline reads for the group',
