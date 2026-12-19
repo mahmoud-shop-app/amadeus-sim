@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 185 -->
+<!-- AMADEUS-SIM BUILD 186 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -3215,7 +3215,30 @@ class PNR {
       /* كل شكل دفع اتسجل بيفضل عنصر لوحده */
       this.fops.forEach(f => out.push({ kind:'fp', ref:f.text }));
     } else if (this.fop && !fareHasFP) out.push({ kind:'fp', ref:this.fop });
-    this.fareLines.forEach(f => out.push({ kind:'fare', ref:f }));
+    /* مجموعة الأجرة بتتعرض أزواج: كل FA وتحته FO بتاعه، بترتيب الإصدار.
+       FO بيرجع للمستند اللي قبله، فبندوّر على الـFO اللي رقمه أصغر من رقم الـFA وأقرب له. */
+    const faNum = t => {
+      const m = /^FA\s+(?:PAX|INF)?\s*(\d{3}-?\d{10})/.exec(String(t || ''));
+      return m ? m[1].replace(/\D/g, '') : '';
+    };
+    const faLines = this.fareLines.filter(f => /^FA /.test(String(f.text || '')));
+    const foLines = this.fareLines.filter(f => /^FO /.test(String(f.text || '')));
+    const restLines = this.fareLines.filter(f => !/^(FA|FO) /.test(String(f.text || '')));
+    const usedFo = new Set();
+    faLines.slice().sort((a, b) => faNum(a.text).localeCompare(faNum(b.text))).forEach(fa => {
+      out.push({ kind:'fare', ref:fa });
+      const n = faNum(fa.text);
+      let best = null;
+      foLines.forEach(fo => {
+        if (usedFo.has(fo)) return;
+        const r = ((/(\d{3}-?\d{10})/.exec(String(fo.text || '')) || ['', ''])[1]).replace(/\D/g, '');
+        if (!r || (n && r >= n)) return;
+        if (!best || r > best.r) best = { fo, r };
+      });
+      if (best){ usedFo.add(best.fo); out.push({ kind:'fare', ref:best.fo }); }
+    });
+    foLines.forEach(fo => { if (!usedFo.has(fo)) out.push({ kind:'fare', ref:fo }); });
+    restLines.forEach(f => out.push({ kind:'fare', ref:f }));
     (this.manualTickets || []).forEach(f => out.push({ kind:'fare', ref:f }));
     return out;
   }
