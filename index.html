@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 191 -->
+<!-- AMADEUS-SIM BUILD 192 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -10401,10 +10401,27 @@ function atcEntry(entry){
       }
     }
     const pickPax = paxPick ? Number(paxPick[1]) : (P.tst && P.tst.paxTarget ? Number(P.tst.paxTarget) : foPax);
-    const needPax = pickPax ? [pickPax] : (P.names || []).map((_, i) => i + 1).filter(n =>
-      P.issuedPax && P.issuedPax[n] &&
-      !(typeof ticketIsVoided === 'function' && ticketIsVoided(P, P.issuedPax[n])) &&
-      !(P.reissuedPax && P.reissuedPax[n]));
+    /* «محتاج إعادة إصدار» = مستنده مش مطابق لخط السفر الحالي. الراكب اللي اتعمل له
+       /P خلاص مستنده بقى مطابق، فـTTP العادي بيتخطاه — من غير كده بيديله تذكرة تالتة. */
+    const curKey = segKeyOf(P.segments);
+    const stalePax = (P.names || []).map((_, i) => i + 1).filter(n => {
+      if (!(P.issuedPax && P.issuedPax[n])) return false;
+      if (typeof ticketIsVoided === 'function' && ticketIsVoided(P, P.issuedPax[n])) return false;
+      if (P.reissuedPax && P.reissuedPax[n]) return false;   /* اتعمل له خلاص في الدورة دي */
+      const rec = (P.tickets || []).find(x => Number(x.pax) === n);
+      if (rec && rec.segKey != null) return rec.segKey !== curKey || !!P.reissueRequired;
+      return true;
+    });
+    if (pickPax && stalePax.length && !stalePax.includes(pickPax))
+      return bad('INVALID - TICKET ALREADY ISSUED',
+        'مستند P' + pickPax + ' مطابق لخط السفر الحالي — مفيش حاجة تتبدّل فيه. ' +
+        'لو فيه راكب تاني محتاج إعادة إصدار اكتب TTP من غير /P.');
+    const needPax = pickPax ? [pickPax] : stalePax;
+    const anyReissued = !!(P.reissuedPax && Object.keys(P.reissuedPax).length);
+    if (!needPax.length && anyReissued)
+      return bad('INVALID - TICKET ALREADY ISSUED',
+        'كل المسافرين على الحجز مستنداتهم مطابقة لخط السفر الحالي — مفيش حاجة تتبدّل. ' +
+        'لو عدّلت الرحله تاني، سعّر بـ FXQ أو FXO وبعدها TTP.');
     if (needPax.length > 1){
       const done = [];
       let last = null;
@@ -10412,6 +10429,7 @@ function atcEntry(entry){
         if (P.tst) P.tst.paxTarget = n;
         last = issueExchange(P, ending);
         if (!last || last.cls === 'err') break;
+        if (P.tst) P.tst.paxTarget = null;
         done.push('P' + n + ' ' + ((P.tickets || []).find(x => x.pax === n) || {}).num);
       }
       if (!last) return bad('NO TICKET TO EXCHANGE', 'مفيش تذكرة قديمة.');
@@ -10421,8 +10439,11 @@ function atcEntry(entry){
         explain: 'كل مستند اتبدّل لوحده: الغرامة والفرق اتحسبوا لكل راكب على حدة، والتقرير (TJQ) فيه سطر EXCH لكل تذكرة جديدة.' +
           (last.explain ? ' ' + last.explain : '') };
     }
+    /* راكب واحد محتاج إعادة إصدار: المستند بيتحدد بالرقم، مش بآخر FO */
+    if (needPax.length === 1 && P.tst) P.tst.paxTarget = needPax[0];
     const res = issueExchange(P, ending);
     if (res.cls === 'err') return res;
+    if (P.tst) P.tst.paxTarget = null;
     if (withEmd){
       const emd = (typeof cmdTTM === 'function') ? cmdTTM('TTM', P) : null;
       if (emd && emd.cls !== 'err' && emd.out) res.out = res.out + '\n\n' + emd.out;
