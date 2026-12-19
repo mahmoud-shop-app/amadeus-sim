@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 151 -->
+<!-- AMADEUS-SIM BUILD 152 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -8525,6 +8525,7 @@ function cmdFO(entry, P){
   const val = entry.replace(/^FO/, '');
   if (!val) return bad('INVALID FORMAT', 'FO*L<n> للبناء التلقائي، أو FO<document>/<office>/<document>E1*B<fare>/X<tax>');
   P.foLine = val;
+  P.foManual = true;   /* FO مكتوب بإيد الوكيل: مانلمسوش في التبادل */
   return ok('FO ' + val);
 }
 
@@ -8533,15 +8534,22 @@ function issueExchange(P, ending){
   const t = P.tst, tk = exchangeDocFor(P, t && t.paxTarget);
   if (!tk) return bad('NO TICKET TO EXCHANGE', 'مفيش تذكرة قديمة.');
   /* إعادة الإصدار: لو مفيش FO، بيتبني من التذكرة القديمة زي FO*L */
-  if (!P.foLine){
+  /* الـFO بيتعاد بناؤه من المستند اللي بيتبدل فعليًا في كل خطوة،
+     إلا لو الوكيل كتب FO بإيده (foManual) — وإلا السلسلة بتفضل بتشاور على الأصل. */
+  if (!P.foLine || !P.foManual){
     const c0 = (tk.coupons || [])[0] || {};
     P.foLine = tk.num + (c0.org || '') + tk.issued + '/' + OFFICE + '/' + tk.num + 'E1';
   }
   const fopUsed = P.fopLine || t.exchFop || ('O/' + tk.fop);
 
   const old = tk;
-  const serial = (Number(old.num.replace(/\D/g, '').slice(-10)) + 1);
-  const newNum = old.airline + '-' + String(serial).padStart(10, '0');
+  /* كل إعادة إصدار رقم جديد — ولو الرقم الجديد مستخدم قبل كده (سلسلة تبادل)، بنزوّد لغاية ما يبقى فاضي. */
+  let serial = (Number(old.num.replace(/\D/g, '').slice(-10)) + 1);
+  let newNum = old.airline + '-' + String(serial).padStart(10, '0');
+  while ((P.ticketNumbers || []).some(n => normalizeTicketNumber(n) === normalizeTicketNumber(newNum))) {
+    serial += 1;
+    newNum = old.airline + '-' + String(serial).padStart(10, '0');
+  }
   const adcRaw = t.exchTotal || 0;
   /* المستند بيتسعّر بنسبة نوع المسافر: تبادل تذكرة رضيع مش بيتحاسب بأجرة البالغ.
      الضرايب كاملة زي الإصدار العادي، والغرامة زي ما هي. */
@@ -8667,6 +8675,8 @@ function issueExchange(P, ending){
     if (!(P.ticketNumbers || []).some(n => normalizeTicketNumber(n) === normalizeTicketNumber(newNum))) P.ticketNumbers.push(newNum);
     /* المستند الجديد بقى مصدر الحقيقة: نلغي الكاش عشان العرض والاسترداد يقرأوا سطوره المخزنة */
     P.eticket = null;
+    /* المستند الوسيط بقى مستهلك (كوبوناته E) — سطر FA بتاعه بيتشال من الخطوط الحية */
+    P.fareLines = (P.fareLines || []).filter(l => String(l.text || '').indexOf(old.num) < 0);
     P.issuedPax = P.issuedPax || {};
     P.issuedPax[paxNo] = newNum;
   }
