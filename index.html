@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 166 -->
+<!-- AMADEUS-SIM BUILD 167 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -10082,6 +10082,8 @@ function atcEntry(entry){
   const P = activePnr();
   let m;
   if (!P) return null;
+  /* الريكورد المسترجع ممكن ميكونش شايل علم ticketed — بنستنتجه من أرقام المستندات */
+  if (!P.ticketed && (P.ticketNumbers || []).length) P.ticketed = true;
 
   if (/^TWD/.test(entry)) return cmdTWD(entry, P);
   if (/^TTK/.test(entry)) return cmdTTK(entry, P);
@@ -10115,7 +10117,9 @@ function atcEntry(entry){
     const docHasRefund = !!((P.eticket && P.eticket.coupons) || []).some(c => c && c.status === 'R');
     const exch = !!(t && (t.mode === 'M' || t.mode === 'R') && !t.exchanged)
       || !!(t && P.reissueRequired && t.penalty != null)
-      || !!(t && docHasRefund);
+      || !!(t && docHasRefund)
+      /* TST اتعمل بعد الإصدار (تسعير جديد أو FXP/S) = الريكورد محتاج إعادة إصدار */
+      || !!(t && t.afterIssue);
     if (!exch){
       /* لسه فيه مسافرين من غير تذاكر؟ الإصدار الجزئي بيكمّل في cmdTTP */
       const pending = P.names.map((_, i) => i + 1).filter(i =>
