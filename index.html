@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 173 -->
+<!-- AMADEUS-SIM BUILD 174 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -9115,10 +9115,16 @@ function ticketForPax(P, n){
 /* المستند اللي التبادل بيمشي عليه: /P<n> لو اتحدد، وإلا المستند اللي في FO، وإلا آخر مستند */
 function exchangeDocFor(P, target){
   if (target) return ticketForPax(P, target);
+  /* المستند اللي بيتبدل هو الساري دلوقتي — مش اللي في FO (ده اللي قبله في السلسلة). */
+  /* المستند اللي بيتبدل هو اللي في FO لو لسه حيّ (بيخص المسافر الصح)،
+     ولو استُهلك (كل كوبوناته E) بناخد المستند الساري — عشان السلسلة تمشي لقدام. */
+  const isLive = tk => !!tk && (!(tk.coupons || []).length || !(tk.coupons || []).every(c => c && c.status === 'E'));
   if (P.foLine){
     const m = /(\d{3}-?\d{10})/.exec(String(P.foLine));
-    if (m && (P.ticketNumbers || []).some(n => normalizeTicketNumber(n) === normalizeTicketNumber(m[1])))
-      return ticketOf(P, m[1]);
+    if (m && (P.ticketNumbers || []).some(n => normalizeTicketNumber(n) === normalizeTicketNumber(m[1]))){
+      const tk = ticketOf(P, m[1]);
+      if (isLive(tk)) return tk;
+    }
   }
   return ticketOf(P);
 }
@@ -10025,13 +10031,19 @@ function tjqDropDoc(P, num, kinds){
   if (!digits) return;
   /* التقرير بيفصل كود الشركة (077) عن الرقم: بنقارن آخر 10 أرقام */
   const core = digits.slice(-10), al = digits.slice(0, 3);
-  const keep = l => {
+  /* السطر بيتحوّل لعكس بالسالب بنوع VOID: الوكيل لازم يشوف إن مستند اتلغى النهارده،
+     والإجمالي مايزيدش بيه. (نوع VOID ده اختيارنا — مفيش كود موثّق لتقرير الإلغاء.) */
+  const flip = l => {
     const tok = String(l).trim().split(/\s+/);
     const same = tok[2] === core && (tok[1] === al || !tok[1] || tok[1] === '-');
-    return !(same && kinds.includes(String(tok[tok.length - 1])));
+    if (!same || !kinds.includes(String(tok[tok.length - 1]))) return l;
+    const amt = Number(String(tok[3]).replace(/[^0-9.\-]/g, '')) || 0;
+    tok[3] = (-Math.abs(amt)).toFixed(2);
+    tok[tok.length - 1] = 'VOID';
+    return tok.join(' ');
   };
-  if (Array.isArray(P.tjq)) P.tjq = P.tjq.filter(keep);
-  if (typeof Sim !== 'undefined' && Array.isArray(Sim.tjqLog)) Sim.tjqLog = Sim.tjqLog.filter(keep);
+  if (Array.isArray(P.tjq)) P.tjq = P.tjq.map(flip);
+  if (typeof Sim !== 'undefined' && Array.isArray(Sim.tjqLog)) Sim.tjqLog = Sim.tjqLog.map(flip);
 }
 
 function cmdTRDC(entry, P){
