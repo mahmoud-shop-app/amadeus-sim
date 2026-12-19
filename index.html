@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 100 -->
+<!-- AMADEUS-SIM BUILD 101 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7407,6 +7407,7 @@ function tktBlock(tk,recordLocator){
   L.push('FARE   ' + (tk.fareLetter || 'F') + ' ' + tk.currency + ' ' + tk.base.toFixed(2));
   L.push('EQUIV  ' + tk.currency + ' ' + tk.base.toFixed(2));
   L.push('TOTALTAX ' + tk.currency + ' ' + tk.taxTotal.toFixed(2) + ' BSR 1.00');
+  if (tk.penalty) L.push('PENALTY  ' + tk.currency + ' ' + Number(tk.penalty).toFixed(2));
   if (tk.adc === 'NOADC'){
     L.push('          NO ADC');
     L.push('TAXES PD');
@@ -7426,6 +7427,7 @@ function tktBlock(tk,recordLocator){
 
 function taxBlock(tk){
   const L = ['TOTALTAX ' + padMoney(tk.currency, tk.taxTotal, 10)];
+  if (tk.penalty) L.push('PENALTY  ' + padMoney(tk.currency, tk.penalty, 10) + '  COLLECTED ON THIS TICKET');
   tk.taxes.forEach((t, i) => {
     L.push('TX' + String(i + 1).padStart(2, '0') + ' ' + (t.letter || 'X') + ' ' +
       padMoney(tk.currency, t.amount, 10) + '-' + t.code);
@@ -7723,7 +7725,7 @@ function cmdFO(entry, P){
   const tk = ticketOf(P);
   if (/^FO\*L\d+/.test(entry)){
     if (!tk) return bad('NO TICKET ON FILE', 'مفيش FA على الحجز يتبني منه خط FO.');
-    const built = tk.num + tk.coupons[0].org + tk.issued + '/' + 'XXXXXXXX' + '/' + tk.num + 'E1';
+    const built = tk.num + tk.coupons[0].org + tk.issued + '/' + OFFICE + '/' + tk.num + 'E1';
     P.foLine = built;
     return ok('FO ' + built,
       'خط FO هو سطر التبادل: رقم التذكرة القديمة، مدينة ومكتب الإصدار، وبعده رقمها بالكوبون E1. الورقي (MCO) بييجي الأول، وتذكرة إلكترونية واحدة بس في السطر.');
@@ -7764,6 +7766,8 @@ function issueExchange(P, ending){
     total: adc, currency: t.currency, basis: t.fare.basis, issued: dmy(), office: OFFICE,
     fop: 'O/' + old.fop, fopOld: old.fop, fareLetter: 'R', adc: adc === 0 ? 'NOADC' : null,
     foLine: P.foLine, refundable: !!t.fare.refundable, family: t.fare.family,
+    /* الغرامة اللي دخلت في إجمالي التذكرة الجديدة — بتظهر عشان الأرقام تتحسب */
+    penalty: Math.max(0, Math.round((adc - (t.fare.total || 0)) * 100) / 100),
     /* سطر FE بيتاخد من أجرة التذكرة الجديدة، مش من الأجرة القديمة */
     fe: (t.fare.refundable ? 'REFUNDABLE' : 'NONREFUNDABLE'),
     reissues: (old.reissues || 0) + 1
@@ -7778,9 +7782,10 @@ function issueExchange(P, ending){
 
   const segRange = 'S1-' + P.segments.length;
   P.fareLines = [
+    /* نفس شكل الإصدار العادي: المكتب ورقم الوكيل، ومش placeholder */
     { text: 'FA PAX ' + newNum + '/ET' + (P.segments[0] ? P.segments[0].al : old.airline) + '/' + nt.currency + nt.total.toFixed(2) + '/' +
-        nt.issued + '/' + OFFICE + '/XXXXXXXX/' + segRange },
-    { text: 'FB PAX 0300000018 TTP OK ETICKET/' + segRange },
+        nt.issued + '/' + OFFICE + '/71212' + '\n    ' + '960/' + segRange },
+    { text: 'FB PAX 0000000000 TTP/RT OK ETICKET/' + segRange },
     { text: 'FE PAX ' + (nt.refundable ? 'REFUNDABLE' : 'NONREF') + ' RESTRICTIONS APPLY' },
     { text: 'FM PAX ' + (P.fmLine || '*C*0.00') },
     { text: 'FP PAX ' + fopUsed + '/' + segRange },
@@ -7896,7 +7901,7 @@ function cmdATCPrice(entry, P){
      اختيارنا في المحاكي: مفيش TSM ومفيش SVC للغرامة — المبلغ ظاهر في بلوك ATC وفي إجمالي التذكرة. */
   P.tsms = (P.tsms || []).filter(t => !/^(PENF|RSVT)$/.test(String(t.code || '')));
   P.svcs = (P.svcs || []).filter(x => !/PENF|RSVT/.test(x.text));
-  const built = tk.num + tk.coupons[0].org + tk.issued + '/XXXXXXXX/' + tk.num + 'E1';
+  const built = tk.num + tk.coupons[0].org + tk.issued + '/' + OFFICE + '/' + tk.num + 'E1';
   P.foLine = built;
   P.atc = n;
 
