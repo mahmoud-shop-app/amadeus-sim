@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 168 -->
+<!-- AMADEUS-SIM BUILD 169 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7061,8 +7061,15 @@ function cmdTTH(entry){
   if (!all && selM && !P.tst){
     const pick = del.filter(d => String((d.tst && d.tst.number) || '').replace(/\D/g, '') === String(selM[1]).padStart(5, '0'));
     if (!pick.length) return bad('NO TST RECORD EXISTS', 'مفيش TST متمسوح بالرقم ده.');
-    return ok(tthDeletedBlock([pick[0]]),
-      'ده الـTST المتمسوح رقم ' + selM[1] + '. سجل المحذوف بيتعرض كامل بـTTH بدون رقم.');
+    const hit = pick[0].tst;
+    /* تفاصيل الـTST المتمسوح كاملة بنفس شكل TQT — مش سطر القائمة بس */
+    const keep = P.tst;
+    P.tst = hit;
+    let body;
+    try { body = cmdTQT('TQT').out; } catch (e) { body = tthDeletedBlock([pick[0]]); }
+    P.tst = keep;
+    return ok(body,
+      'ده الـTST رقم ' + hit.number + ' (متمسوح). بيتعرض بنفس شكل TQT، وبيظهر في السجل بـTTH/ALL.');
   }
   if (!P.tst && !del.length) return bad('NO TST RECORD EXISTS', 'مفيش TST على الحجز ولا سجل متمسوح. اعمل FXP الأول.');
   if (P.tst && !all) return cmdTQT(entry);
