@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 186 -->
+<!-- AMADEUS-SIM BUILD 187 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -2357,6 +2357,13 @@ const ENTRIES = [
     ex:'TWD/TAX',
     note:'Coupon status O open, E exchanged, R refunded, V void.',
     status:'v', src:SRC.atcGuide, srcName:'ATC reference guide (Cryptic)' },
+
+  { code:'RTSTR', handler:'RTSTR', cat:'pnr',
+    en:'Display the seat requests held on the record',
+    syn:'RTSTR',
+    ex:'RTSTR',
+    note:'Lists each seat request with its seat, passenger, segment and pricing state (NOT PRICED / TSM STORED / EMD issued).',
+    status:'p', src:SRC.atcGuide, srcName:'Seat request handling' },
 
   { code:'TTK', handler:'TTK', cat:'ticketing',
     en:'Turn a TST into an exchange TST and edit its amounts',
