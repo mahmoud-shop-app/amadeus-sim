@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 203 -->
+<!-- AMADEUS-SIM BUILD 204 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -983,21 +983,22 @@ html,body{overflow-x:hidden}
 /* ===== BUILD 203: بانل الأمثلة الجاهزة ===== */
 #tpl-panel{border:0;border-radius:8px;padding:0;width:min(600px,94vw);max-height:82vh;background:#fff;color:#1b2430;box-shadow:0 18px 60px rgba(0,0,0,.35)}
 #tpl-panel::backdrop{background:rgba(12,18,24,.45)}
-#tpl-head{background:#243040;color:#fff;padding:12px 14px;display:flex;align-items:flex-start;gap:10px}
+#tpl-head{background:#243040;color:#fff;padding:12px 14px;display:flex;align-items:flex-start;gap:10px;direction:rtl;text-align:right}
+#tpl-head>div{min-width:0}
 #tpl-head h1{font-size:15px;margin:0 0 4px}
 #tpl-head p{font-size:11.5px;margin:0;color:#c8d2dc}
-#tpl-close{margin-left:auto;background:transparent;border:0;color:#fff;font-size:20px;line-height:1;cursor:pointer}
+#tpl-close{margin-left:0;margin-right:auto;background:transparent;border:0;color:#fff;font-size:20px;line-height:1;cursor:pointer}
 #tpl-list{padding:6px 10px;overflow:auto;max-height:58vh}
-.tpl-row{display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid #e6eaef;font:12px/1.3 ui-monospace,monospace}
+.tpl-row{display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid #e6eaef;font:12px/1.3 ui-monospace,monospace;direction:rtl}
 .tpl-row .tpl-n{font-weight:700;min-width:52px}
-.tpl-row .tpl-t{flex:1 1 auto;color:#41505f;font-family:system-ui,sans-serif;direction:rtl;text-align:right}
+.tpl-row .tpl-t{flex:1 1 auto;color:#41505f;font-family:system-ui,sans-serif;text-align:right}
 .tpl-row .tpl-l{color:#7b8794;min-width:58px;text-align:center;letter-spacing:.5px}
 .tpl-row .tpl-w{color:#b06a00;font-size:10px;min-width:34px;text-align:center}
 .tpl-row button{font:10.5px ui-monospace,monospace;padding:3px 9px;border:1px solid #c3cbd4;background:#f4f7fa;border-radius:4px;cursor:pointer;white-space:nowrap}
 .tpl-row button:hover{background:#e8eef5}
 .tpl-row.missing{opacity:.45}
-#tpl-foot{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid #e6eaef}
-#tpl-note{flex:1 1 auto;font-size:11px;color:#6b7784;direction:rtl;text-align:right}
+#tpl-foot{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid #e6eaef;direction:rtl}
+#tpl-note{flex:1 1 auto;font-size:11px;color:#6b7784;text-align:right}
 #tpl-foot button{font:11.5px ui-monospace,monospace;padding:4px 9px;border:1px solid #c3cbd4;background:#f4f7fa;border-radius:4px;cursor:pointer}
 </style>
 </head>
