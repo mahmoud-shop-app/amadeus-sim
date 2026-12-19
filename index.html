@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 152 -->
+<!-- AMADEUS-SIM BUILD 153 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6544,6 +6544,7 @@ function pricePnr(entry, withTst){
      المصدر: Service Hub «How to add options to your itinerary pricing (Cryptic)»:
      /S = Segment select، وFXP/S4 لسيجمنت واحد، FXP/S4,5 لأكتر من واحد، FXP/S4-6 لمدى. */
   const airAll = Sim.pnr.segments.filter(sg => !sg.arnk);
+  const airLive = airAll;   /* TODO: استبعاد سيجمنت الكوبون المسترد محتاج بناء أجرة صح — شغل منفصل */
   const selM = /\/(?:S(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*))(?![A-Z0-9])/.exec(String(entry || ''));
   let selPos = null;
   if (selM){
@@ -6553,13 +6554,13 @@ function pricePnr(entry, withTst){
       if (rng){ for (let i = +rng[1]; i <= +rng[2]; i++) selPos.push(i); }
       else selPos.push(+part);
     }
-    if (selPos.some(n => !(n >= 1 && n <= airAll.length)))
-      return bad('CHECK SEGMENT ENTRY', 'رقم السيجمنت في /S من 1 لـ ' + airAll.length + ' (ترتيب السيجمنتس في خط السفر).');
+    if (selPos.some(n => !(n >= 1 && n <= airLive.length)))
+      return bad('CHECK SEGMENT ENTRY', 'رقم السيجمنت في /S من 1 لـ ' + airLive.length + ' (ترتيب السيجمنتس في خط السفر).');
     selPos = selPos.filter((n, i) => selPos.indexOf(n) === i).sort((a, b) => a - b);
-    if (selPos.length === airAll.length) selPos = null;   /* كل السيجمنتس = تسعير كامل */
+    if (selPos.length === airLive.length) selPos = null;   /* كل السيجمنتس = تسعير كامل */
   }
-  const pricedSegs = selPos ? selPos.map(n => airAll[n - 1]) : Sim.pnr.segments;
-  const s = (pricedSegs.filter(sg => !sg.arnk)[0]) || airAll[0];
+  const pricedSegs = selPos ? selPos.map(n => airLive[n - 1]) : airLive;
+  const s = (pricedSegs.filter(sg => !sg.arnk)[0]) || airLive[0] || airAll[0];
   const itf = itineraryFare(pricedSegs);
   const fare = itf ? itf.fare : null;
   if (!fare) return bad('NO FARE', 'مفيش سعر مسجّل للمسار ده في المحاكي.');
@@ -7046,6 +7047,9 @@ function cmdTTP(entry){
   if (noTst.length) return bad('PASSENGER NOT IN TST',
     'المسافر ' + noTst.map(n => 'P' + n).join(', ') + ' مفيش له TST مسعّر على الحجز. سعّر له الأول: FXP/P' + noTst[0] + ' وبعدها TTP.');
   /* في أماديوس كل راكب بياخد تذكرة لوحده: FA PAX للبالغ و FA INF للطفل الرضيع */
+  /* تقرير المبيعات: كل تذكرة بتتسجل بسطر TKTT */
+  const tjqSeq = () => String(Math.floor(100000 + Math.random() * 899999));
+  P.tjq = P.tjq || [];
   const faLines = [];
   targets.forEach(paxNum => {
     const n = names[paxNum - 1];
@@ -7065,6 +7069,8 @@ function cmdTTP(entry){
       taxTotal: Math.round(Number(own.fare.taxTotal) * 100) / 100,
       coupons: chosen.length });
     P.issuedPax[paxNum] = tkt;
+    P.tjq.push(tjqSeq() + ' ' + String(tkt).slice(0, 3) + ' ' + String(tkt).slice(4) + ' ' +
+      Number(amount).toFixed(2) + ' ' + AGENT_SIGN + ' ' + (P.locator || '') + ' TKTT');
     faLines.push({ text: 'FA ' + (ptc === 'INF' ? 'INF' : 'PAX') + ' ' + tkt + '/ETMS/' + t.currency + amount.toFixed(2) + '/' +
       dateTok + '/' + OFFICE + '/71212' + '\n    ' + '960/S' + segTok + '/P' + paxNum });
   });
@@ -8684,6 +8690,10 @@ function issueExchange(P, ending){
   P.ticketed = true;
   if (typeof ticketOf === 'function') ticketOf(P);
   P.exchangeEnding = ending;
+  /* تقرير المبيعات: التبادل بيتسجل بالفرق — موجب تحصيل، سالب استرداد */
+  P.tjq = P.tjq || [];
+  P.tjq.push(String(Math.floor(100000 + Math.random() * 899999)) + ' ' + String(newNum).slice(0, 3) + ' ' +
+    String(newNum).slice(4) + ' ' + Number(adc).toFixed(2) + ' ' + AGENT_SIGN + ' ' + (P.locator || '') + ' EXCH');
   /* الـTST اتحوّل لتذكرة فعلًا: مينفعش TTP تاني يصدر تبادل جديد منه */
   if (t) t.exchanged = true;
 
@@ -9748,9 +9758,13 @@ function cmdTRDC(entry, P){
 function cmdTJQ(entry, P){
   const L = ['TJQ - SALES REPORT'];
   const lines = (P.tjq && P.tjq.length) ? P.tjq : [];
-  if (/QTC-RFND/.test(entry)){
-    if (!lines.length) return ok('TJQ/QTC-RFND\nNO REFUND RECORDS');
-    return ok('TJQ/QTC-RFND\n' + lines.join('\n'));
+  /* فلتر بالنوع: RFND · EXCH · TKTT */
+  const qtc = /QTC-([A-Z]+)/.exec(entry);
+  if (qtc){
+    const kind = qtc[1];
+    const picked = lines.filter(l => new RegExp('\\b' + kind + '$').test(String(l).trim()));
+    if (!picked.length) return ok('TJQ/QTC-' + kind + '\nNO ' + (kind === 'RFND' ? 'REFUND' : kind) + ' RECORDS');
+    return ok('TJQ/QTC-' + kind + '\n' + picked.join('\n'));
   }
   if (!lines.length) L.push('NO TRANSACTIONS IN THIS PERIOD');
   else lines.forEach(l => L.push(l));
