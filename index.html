@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 197 -->
+<!-- AMADEUS-SIM BUILD 198 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7339,7 +7339,15 @@ function cmdTTP(entry){
     if (num && typeof ticketIsVoided === 'function' && ticketIsVoided(P, num)){ voidedPrev[k] = num; delete P.issuedPax[k]; }
   });
   if (!Object.keys(P.issuedPax).length && P.ticketed) P.ticketed = false;
-  const pending = names.map((_, i) => i + 1).filter(i => !P.issuedPax[i]);
+  /* المستند المسترد أو الملغي مش مستند ساري: الراكب بيبقى محتاج تذكرة جديدة */
+  const liveDocFor = i => {
+    const num = P.issuedPax[i];
+    if (!num) return false;
+    const rec = (P.tickets || []).find(x => String(x.num) === String(num));
+    if (typeof ticketIsLive === 'function') return ticketIsLive(P, rec || { num });
+    return !(typeof ticketIsVoided === 'function' && ticketIsVoided(P, num));
+  };
+  const pending = names.map((_, i) => i + 1).filter(i => !liveDocFor(i));
   /* TST مسعّر لمسافر واحد (FXP/P<n>) مايتصدرش لغيره */
   const tstPax = (P.tst && P.tst.forPax) || null;
   if (tstPax && opt.pax.length && opt.pax[0] !== tstPax)
@@ -7356,7 +7364,7 @@ function cmdTTP(entry){
     'كل المسافرين على الحجز عندهم تذاكر. لو محتاج إعادة إصدار، ده مسار تاني (Amadeus Ticket Changer).');
   const noSuch = targets.find(i => !names[i - 1]);
   if (noSuch) return bad('INVALID PASSENGER', 'مفيش مسافر بالرقم ' + noSuch + '. اعرض الحجز وشوف ترتيب الأسماء.');
-  const already = targets.find(i => P.issuedPax[i]);
+  const already = targets.find(i => liveDocFor(i));
   if (already) return bad('INVALID - TICKET ALREADY ISSUED',
     'المسافر P' + already + ' عنده تذكرة بالفعل (' + P.issuedPax[already] + '). حدد مسافر تاني: TTP/P<رقمه>.');
 
@@ -7404,8 +7412,16 @@ function cmdTTP(entry){
     const tkt = prefix + '-' + serial;
     /* المبلغ اللي على الورقة هو اللي على الـTST — مش إعادة حساب بنسبة تانية */
     const own = tstFor(paxNum) || t;
-    const amount = own.forPax === paxNum ? (own.amounts && own.amounts[0])
-      : ((own.amounts && own.amounts[paxNum - 1] != null) ? own.amounts[paxNum - 1] : paxFareAmount(own.fare, n));
+    /* مبلغ المستند من الـTST. لو الـTST بقى صفر (استرداد/إعادة تسعير سابقة) بنسعّر
+       من الأجرة الحالية — مستحيل تذكرة بـ0.00 على راكب ليه سعر. */
+    const tstAmt = own.forPax === paxNum ? (own.amounts && own.amounts[0])
+      : ((own.amounts && own.amounts[paxNum - 1] != null) ? own.amounts[paxNum - 1] : null);
+    let amount = (tstAmt != null && Number(tstAmt) > 0) ? tstAmt : paxFareAmount(own.fare, n);
+    /* الـTST ممكن يكون صفر بعد استرداد — بنسعّر من سوق الرحلة الحالية */
+    if (!(Number(amount) > 0) && typeof itineraryFare === 'function'){
+      const mk = itineraryFare(P.segments);
+      if (mk && mk.fare) amount = paxFareAmount(mk.fare, n);
+    }
     P.ticketNumbers.push(tkt);
     /* سطور المستند بتتحفظ وقت الإصدار: الأجرة والضرايب وعدد الكوبونات.
        الاسترداد وTQT بيقروا من هنا — مش من الـTST اللي ممكن يتغيّر بعد كده. */
@@ -10402,10 +10418,23 @@ function atcEntry(entry){
       || !!(t && docHasRefund)
       /* TST اتعمل بعد الإصدار (تسعير جديد أو FXP/S) = الريكورد محتاج إعادة إصدار */
       || !!(t && t.afterIssue);
+    /* المستند اللي بيتاخد للتبادل مسترد أو ملغي: مفيش قيمة تتبدّل.
+       بنسيب الإدخال يمشي على مسار الإصدار العادي (تذكرة جديدة بالسعر الحالي). */
+    if (exch){
+      const exDoc = (typeof exchangeDocFor === 'function') ? exchangeDocFor(P, t && t.paxTarget) : null;
+      if (exDoc && typeof ticketIsLive === 'function' && !ticketIsLive(P, exDoc)) return null;
+    }
     if (!exch){
       /* لسه فيه مسافرين من غير تذاكر؟ الإصدار الجزئي بيكمّل في cmdTTP */
-      const pending = P.names.map((_, i) => i + 1).filter(i =>
-        !(P.issuedPax && P.issuedPax[i] && !(typeof ticketIsVoided === 'function' && ticketIsVoided(P, P.issuedPax[i]))));
+      /* المستند المسترد أو الملغي مش مستند ساري: الراكب بيتحسب محتاج تذكرة جديدة */
+      const hasLiveDoc = i => {
+        const num = P.issuedPax && P.issuedPax[i];
+        if (!num) return false;
+        const rec = (P.tickets || []).find(x => String(x.num) === String(num));
+        if (typeof ticketIsLive === 'function') return ticketIsLive(P, rec || { num });
+        return !(typeof ticketIsVoided === 'function' && ticketIsVoided(P, num));
+      };
+      const pending = P.names.map((_, i) => i + 1).filter(i => !hasLiveDoc(i));
       if (pending.length) return null;
       if (!t) return bad('NEED TST',
         'مفيش TST على الحجز. التبادل بيمشي: FXE أو FXF للعرض بس، FXQ أو FXO لتخزين TST، وبعدها TTP.');
