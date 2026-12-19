@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 132 -->
+<!-- AMADEUS-SIM BUILD 133 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5780,6 +5780,18 @@ function cmdNM(entry){
     Sim.pnr.group.left = Math.max(0, Sim.pnr.group.total - Sim.pnr.group.named);
   }
   ev('NM', { last, count });
+  /* اسم جديد على سيجمنت محجوز بكرسي أقل: الكراسي بتتزوّد على السيجمنت،
+     عشان عائلة (بالغ + طفل) تتذاكر من غير ما الوكيل يتلخبط في عدّاد الكراسي.
+     الرضيع مش بياخد كرسي، فمابيزوّدش العدد. */
+  let seatNote = '';
+  if (!Sim.pnr.ticketed && Sim.pnr.segments.length){
+    const seatedNew = Sim.pnr.names.filter(n => String(n.ptc || 'ADT').toUpperCase() !== 'INF').length;
+    const low = Sim.pnr.segments.filter(sg => Number(sg.pax || 1) < seatedNew);
+    if (low.length){
+      low.forEach(sg => { sg.pax = seatedNew; });
+      seatNote = ' وعدد الكراسي على السيجمنت بقى ' + seatedNew + ' مع الاسم الجديد.';
+    }
+  }
   /* الاسم الزيادة على عدد الكراسي بيوقف الإصدار (NAMES/NUMBER UNEQUAL) — نقولها هنا بدري وبالحل */
   const seatedNow = Sim.pnr.names.filter(n => String(n.ptc || 'ADT').toUpperCase() !== 'INF').length;
   const seatsNow = Sim.pnr.segments.length ? Number(Sim.pnr.segments[0].pax || 1) : seatedNow;
@@ -5789,7 +5801,7 @@ function cmdNM(entry){
       'لو كنت بتغيّر اسم مسافر: امسح الاسم الغلط الأول بـ XE<رقم سطر الاسم> وبعدين اكتب NM تاني. ' +
       'ولو المسافر زيادة فعلًا، زوّد كرسي بـ SS.');
   }
-  return ok(Sim.pnr.display());
+  return ok(Sim.pnr.display(), seatNote ? seatNote.trim() : undefined);
 }
 
 /* ---------------- AP : بيانات الاتصال ---------------- */
@@ -6936,6 +6948,11 @@ function cmdXE(entry){
     else if (kind === 'tk') Sim.pnr.ticketing = null;
     else if (kind === 'fp'){ Sim.pnr.fop = null; Sim.pnr.fopLine = null; }
   });
+  /* اسم اتشال من حجز مش مصدَّر: الكراسي بتنزل معاه، وإلا الإصدار يوقف على عدد مش متطابق */
+  if (kind === 'name' && !Sim.pnr.ticketed && Sim.pnr.segments.length){
+    const seated = Sim.pnr.names.filter(n => String(n.ptc || 'ADT').toUpperCase() !== 'INF').length;
+    Sim.pnr.segments.forEach(sg => { if (Number(sg.pax || 1) !== Math.max(1, seated)) sg.pax = Math.max(1, seated); });
+  }
   if (kind === 'seg' && Sim.pnr.tst) Sim.pnr.tst = null;
   /* سيجمنت مشي من خط السفر والتذكرة لسه عليها: المستند مش مطابق للإيتنيراري ومحتاج إعادة إصدار */
   if (kind === 'seg' && Sim.pnr.ticketed){
