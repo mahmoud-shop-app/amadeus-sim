@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 140 -->
+<!-- AMADEUS-SIM BUILD 141 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5219,6 +5219,7 @@ const COND = {
   'SAME SEGMENT DATE':                [9388,  'التاريخ المطلوب هو نفس تاريخ السيجمنت — مفيش تغيير اتعمل.'],
   /* مفيش كود في الكتالوج بيقول «سيجمنت UN مابيتسعّرش»، وأقرب كود (251 NO AIR SEGMENTS) بيوصل رسالة غلط.
      فبنطبع نص واضح من عندنا بدل رسالة مضللة — والشرح بيقول إنها ملاحظة تدريب. */
+  'DOCUMENT ALREADY VOID':            [3230,  'المستند ملغي — الاسترداد بيتعمل على تذكرة سارية بس.'],
   'SEGMENT UN - NOT PRICABLE':        [251,   'سيجمنت حالته UN (مفيش كرسي) — مابيتسعّرش ومابيتصدرش. غيّر الدرجة أو التاريخ أو حوّله HL.', 'SEGMENT STATUS UN - NOT PRICABLE'],
   'NO DISPLAY':                       [9100,  'مفيش شاشة معروضة قبل الأمر ده.'],
   'NO HELP FOR THIS ENTRY':           [506,   'مفيش صفحة مساعدة للإدخال ده.'],
@@ -6454,8 +6455,11 @@ function itineraryFare(segments){
   comps.forEach(c => c.legs.forEach((leg, i) => {
     legBases.push(c.mixed && i === 1 && c.fareB ? c.fareB.basis : c.fare.basis);
   }));
+  /* نصيب كل سيجمنت من الأجرة — بيستخدمه الاسترداد عشان كل كوبون ياخد أجرته هو */
+  const legShares = [];
+  comps.forEach(c => c.legs.forEach((leg, i) => legShares.push(c.legShares[i])));
   const fare = Object.assign({}, comps[0].fare, {
-    legBases,
+    legBases, legShares,
     base, taxes, taxTotal, total: Math.round((base + taxTotal) * 100) / 100,
     currency: cur, org: comps[0].legs[0].org, dst: last.dst
   });
@@ -8400,7 +8404,11 @@ function cmdFO(entry, P){
 function issueExchange(P, ending){
   const t = P.tst, tk = exchangeDocFor(P, t && t.paxTarget);
   if (!tk) return bad('NO TICKET TO EXCHANGE', 'مفيش تذكرة قديمة.');
-  if (!P.foLine) return bad('ORIGINAL ISSUE NOT PRESENT', 'خط FO مش موجود. اعمله بـ FO*L<رقم سطر FA> قبل الإصدار.');
+  /* إعادة الإصدار: لو مفيش FO، بيتبني من التذكرة القديمة زي FO*L */
+  if (!P.foLine){
+    const c0 = (tk.coupons || [])[0] || {};
+    P.foLine = tk.num + (c0.org || '') + tk.issued + '/' + OFFICE + '/' + tk.num + 'E1';
+  }
   const fopUsed = P.fopLine || t.exchFop || ('O/' + tk.fop);
 
   const old = tk;
@@ -8416,7 +8424,20 @@ function issueExchange(P, ending){
      والأنصبة بتراكم الفروق، فالمجموع يطابق المستند بالقرش. */
   const oldCouponsAll = old.coupons || [];
   const nCpAll = Math.max(1, oldCouponsAll.length);
-  const baseShAll = couponShares(old.base || 0, nCpAll), taxShAll = couponShares(old.taxTotal || 0, nCpAll);
+  /* نفس منطق الاسترداد: نصيب كل كوبون من الأجرة والضريبة من أنصبة الـTST لو موجودة،
+     وإلا قسمة متساوية — عشان المستند الجديد يساوي اللي فاضل فعلًا. */
+  const exchLeg = (P.tst && P.tst.fare && P.tst.fare.legShares) ? P.tst.fare.legShares.slice() : null;
+  const exchMatch = exchLeg && exchLeg.length === nCpAll &&
+    Math.abs(exchLeg.reduce((a, v) => a + v, 0) - (old.base || 0)) < 0.02;
+  const baseShAll = exchMatch ? exchLeg : couponShares(old.base || 0, nCpAll);
+  const taxShAll = exchMatch
+    ? (function(){
+        const cents = Math.round((old.taxTotal || 0) * 100);
+        const totalBase = baseShAll.reduce((a, v) => a + v, 0) || 1;
+        let acc = 0, prev = 0;
+        return baseShAll.map(v => { acc += v; const upto = Math.round(cents * acc / totalBase); const part = (upto - prev) / 100; prev = upto; return part; });
+      })()
+    : couponShares(old.taxTotal || 0, nCpAll);
   const refundedIdx = oldCouponsAll.map((c, i) => (c && c.status === 'R') ? i : -1).filter(i => i >= 0);
   const liveIdxAll = oldCouponsAll.map((c, i) => (c && c.status === 'R') ? -1 : i).filter(i => i >= 0);
   const liveBase = Math.round(liveIdxAll.reduce((a, i) => a + baseShAll[i], 0) * 100) / 100;
@@ -8900,13 +8921,38 @@ function refundRecord(P, tk, opts){
   const docPax = person ? ((person.last || '') + '/' + (person.first || '') + (person.title ? ' ' + person.title : '')).trim() : paxLabelOf(P);
   /* محلي ولا دولي؟ من مطارات التذكرة نفسها (segs أرقام سيجمنتات، مش كائنات) */
   const docIntl = ticketIntl(P, tk);
-  const cancelFee = penaltyAmount(tk.family, 'CXL', tk.currency, !docIntl);
+  /* غرامة الإلغاء بتتاخد من قاعدة الجزء اللي بيترد نفسه: تذكرة J/M غرامتها من كوبون M،
+     وJ/J مفيش عليها غرامة. (كانت بتاخد قاعدة أول جزء بس.) */
+  const famOf = i => {
+    const seg = (P.segments || [])[i - 1];
+    const cls = seg && seg.cls;
+    const fam = (typeof CLASS_FAMILY !== 'undefined' && cls && CLASS_FAMILY[cls]) || tk.family;
+    return fam;
+  };
   /* كوبون واحد = قيمته هو: نصيبه من الأجرة والضرايب */
   const nCp = Math.max(1, (tk.coupons || []).length);
   /* القيمة بتتحسب على الكوبونات اللي بتترد في السجل ده — بأنصبة مجموعها = إجمالي المستند */
   const selList = opts.coupon != null ? [opts.coupon] : (opts.coupons || null);
   const selIdx = selList ? selList : (tk.coupons || []).map((_, i) => i + 1);
-  const baseShares = couponShares(tk.base, nCp), taxShares = couponShares(tk.taxTotal, nCp);
+  /* نصيب كل كوبون من الأجرة: من أنصبة الـTST (لكل سيجمنت أجرته) لو موجودة ومطابقة،
+     وإلا قسمة متساوية. كده استرداد كوبون J بيرجّع أجرته هو مش نص الإجمالي. */
+  const tstShares = (P.tst && P.tst.fare && P.tst.fare.legShares) ? P.tst.fare.legShares.slice() : null;
+  const sharesMatch = tstShares && tstShares.length === nCp &&
+    Math.abs(tstShares.reduce((a, v) => a + v, 0) - tk.base) < 0.02;
+  const baseShares = sharesMatch ? tstShares : couponShares(tk.base, nCp);
+  /* الضريبة بتتقسم بنفس نسبة الأجرة: كوبون J مش زي كوبون M */
+  const taxShares = sharesMatch
+    ? (function(){
+        const cents = Math.round(tk.taxTotal * 100);
+        const totalBase = baseShares.reduce((a, v) => a + v, 0) || 1;
+        let acc = 0, prev = 0;
+        return baseShares.map(v => {
+          acc += v;
+          const upto = Math.round(cents * acc / totalBase);
+          const part = (upto - prev) / 100; prev = upto; return part;
+        });
+      })()
+    : couponShares(tk.taxTotal, nCp);
   const sumOf = arr => Math.round(selIdx.reduce((a, i) => a + (arr[i - 1] || 0), 0) * 100) / 100;
   const rec = {
     pax: docPax, paxNum: own ? own.pax : null, ticket: tk,
@@ -8924,7 +8970,11 @@ function refundRecord(P, tk, opts){
     edited: {}, processed: false, remark: null, waiver: null, intl: docIntl
   };
   if (opts.penalty != null) rec.penalty = opts.penalty;
-  else if (tk.refundable) rec.penalty = cancelFee;
+  else if (tk.refundable){
+    /* أعلى غرامة بين الكوبونات اللي بتترد — الغرامة بتتحسب على الجزء اللي بيتلغي */
+    const fees = selIdx.map(i => penaltyAmount(famOf(i), 'CXL', tk.currency, !docIntl));
+    rec.penalty = fees.length ? Math.max.apply(null, fees) : 0;
+  }
   /* الغرامة على المستند مرة واحدة: قاعدة السعر بتحسبها على التذكرة، مش على كل كوبون.
      فلو الكوبونات اتردت واحد ورا التاني، الغرامة اتخصمت خلاص ومابتتخصمش تاني.
      (ده اختيار المحاكي — مفيش مصدر عندنا لطريقة الاسترداد المتجزئ.) */
@@ -9111,6 +9161,8 @@ function cmdTRF(entry, P){
     return bad('REFUND ALREADY PROCESSED', 'كل كوبونات التذكرة دي اتعملها استرداد بالفعل (كلها R)، ومينفعش تستردها تاني.');
   if (!opts.coupon && openCpns.length && openCpns.length < (tk.coupons || []).length)
     opts.coupons = openCpns;
+  if (typeof ticketIsVoided === 'function' && ticketIsVoided(P, tk.num))
+    return bad('DOCUMENT ALREADY VOID', 'المستند ده اتلغى (void). مفيش استرداد على مستند ملغي — الاسترداد بيتعمل على تذكرة سارية، والإلغاء بيرجّع القيمة كاملة أصلًا.');
   if (opts.taxOnly && tk.refundable)
     return bad('TAX REFUND ONLY NOT APPLICABLE - FARE IS REFUNDABLE',
       'السعر ده قابل للاسترداد، فمفيش سبب تسيب الأجرة وتاخد الضرايب بس. اعمل استرداد كامل: TRF<رقم التذكرة> أو TRF<رقم التذكرة>/C<الكوبون>. ' +
@@ -9152,8 +9204,8 @@ function cmdTRFT(entry, P){
       '  ' + padMoney(rec.currency, t.refund, 10));
   });
   L.push('TOTAL TAX REFUND ' + padMoney(rec.currency, rec.taxRefund, 12));
-  L.push('TRFU/TU<n><amount> لتعديل ضريبة · TRFU/TX<n> لحذفها');
-  L.push('TRFU/TA<amount><code> لإضافتها');
+  L.push('TRFU/TU<n>/<amount> TO CHANGE A TAX - TRFU/TX<n> TO DELETE IT');
+  L.push('TRFU/TA<amount><code> TO ADD A TAX');
   return ok(L.join('\n'), 'ده سجل الضرايب القابلة للاسترداد. كل ضريبة ليها رقم، وبتتعدّل برقمها.');
 }
 
@@ -9162,10 +9214,20 @@ function cmdTRFU(entry, P){
   if (!rec) return bad('NO REFUND RECORD', 'مفيش سجل استرداد. اكتب TRF الأول.');
   const body = entry.replace(/^TRFU\//, '');
   let m;
-  if ((m = /^TU(\d+)([\d.]+)?$/.exec(body))){
-    const t = rec.taxes[Number(m[1]) - 1];
-    if (!t) return bad('INVALID TAX NUMBER', 'رقم الضريبة مش موجود. TRFT يعرض الأرقام.');
-    if (m[2] !== undefined) t.refund = Number(m[2]);
+  /* TRFU/TU<n><amount> · TU<n>/<amount> · TU<n> <amount> — رقم الضريبة من TRFT */
+  if ((m = /^TU(\d+)(?:[\/ ]([\d.]+))?$/.exec(body))){
+    const digits = m[1];
+    let idx = null, amt = m[2] !== undefined ? Number(m[2]) : null;
+    if (amt !== null) idx = Number(digits);
+    else if (digits.length > 1){
+      /* مفيش فاصل: جرّب رقم الضريبة خانة واحدة والباقي مبلغ، وإلا الرقم كله */
+      const oneDigit = rec.taxes[Number(digits[0]) - 1];
+      if (oneDigit && Number(digits.slice(1)) > 0){ idx = Number(digits[0]); amt = Number(digits.slice(1)); }
+      else idx = Number(digits);
+    } else idx = Number(digits);
+    const t = rec.taxes[idx - 1];
+    if (!t) return bad('INVALID TAX NUMBER', 'رقم الضريبة مش موجود. TRFT يعرض الأرقام: TRFU/TU1/1100.');
+    if (amt !== null) t.refund = amt;
     rec.taxRefund = rec.taxes.reduce((a, x) => a + x.refund, 0);
     rec.edited.XT = true;
     return ok(refundBlock(rec));
@@ -9444,7 +9506,9 @@ function atcEntry(entry){
       (P.ticketNumbers || []).every(n => typeof ticketIsVoided === 'function' && ticketIsVoided(P, n));
     if (!P.ticketed || allVoided) return null;    /* الإصدار الأول أو إصدار جديد بعد void: cmdTTP */
     const t = P.tst;
-    const exch = !!(t && (t.mode === 'M' || t.mode === 'R') && !t.exchanged);
+    /* إعادة إصدار بعد تعديل: الـTST عليه غرامة والريكورد محتاج reissue → TTP بيمشي مسار التبادل */
+    const exch = !!(t && (t.mode === 'M' || t.mode === 'R') && !t.exchanged)
+      || !!(t && P.reissueRequired && t.penalty != null);
     if (!exch){
       /* لسه فيه مسافرين من غير تذاكر؟ الإصدار الجزئي بيكمّل في cmdTTP */
       const pending = P.names.map((_, i) => i + 1).filter(i =>
@@ -9897,8 +9961,8 @@ function cmdFXK(entry, P){
     }
   });
   L.push('');
-  L.push('FWK<n> لحجز وتسعير الخدمة · FXK/S<seg> · FXK/P<pax>');
-  L.push('FXK/G-BG للشنط بس · FXK/SPD مع الوصف');
+  L.push('FWK<n> TO BOOK AND PRICE THE SERVICE · FXK/S<seg> · FXK/P<pax>');
+  L.push('FXK/G-BG FOR BAGGAGE ONLY · FXK/SPD WITH A DESCRIPTION');
   return ok(L.join('\n'),
     'ده كتالوج الخدمات اللي الشركة بتبيعها على السيجمنت ده، بالسعر. FWK1 بيحجز الخدمة ويعمل لها TSM، وبعدها TTP/TTM بيصدر التذكرة والـ EMD مع بعض. ' +
     'عمود AV: OK معناها الخدمة لسه مااتسعّرتش، TSM معناها مسعّرة ومستنية الإصدار، وEMD معناها اتصدر لها مستند بالفعل.');
@@ -10638,7 +10702,7 @@ function ruleCatList(fare){
     const name = c === 'BG' ? 'BAGGAGE ALLOWANCE' : (RULE_CATS[c] || c);
     L.push(String(i).padStart(2, '0') + ' ' + c + '  ' + name);
   });
-  L.push('FQN<fare>*<code> لعرض فئة واحدة — مثال FQN1*PE للغرامات');
+  L.push('FQN<fare>*<code> TO DISPLAY ONE CATEGORY - EXAMPLE FQN1*PE FOR PENALTIES');
   return L;
 }
 
