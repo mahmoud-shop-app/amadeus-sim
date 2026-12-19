@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 94 -->
+<!-- AMADEUS-SIM BUILD 95 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6710,6 +6710,11 @@ function runEntry(raw){
   if (/^XE/.test(entry)) return cmdXE(entry);
   if (/^XI/.test(entry)) return cmdXI(entry);
   if (/^SB/.test(entry)) return cmdSB(entry);
+  /* <رقم سطر>/RM و <رقم سطر>/OS: نفس الأمر مربوط برقم السطر اللي على الشاشة */
+  const lineRM = /^(\d+)\/(R[MC])\s*(.+)$/.exec(entry);
+  if (lineRM) return cmdRM(lineRM[2] + ' ' + lineRM[3], lineRM[2] === 'RC');
+  const lineOS = /^(\d+)\/OS\s*(.+)$/.exec(entry);
+  if (lineOS) return cmdOS('OS ' + lineOS[2]);
   if (/^RC/.test(entry)) return cmdRM(entry, true);
   if (/^RM/.test(entry)) return cmdRM(entry, false);
   if (/^HE/.test(entry)) return cmdHE(entry);
@@ -7094,6 +7099,17 @@ function getQueueCounts(test){
   if (!queues.length) out.push('NO ITEMS');
   return ok(out.join('\n'));
 }
+/* حفظ شغل العنصر المفتوح: نفس مسار ER، وبيرجع سطر توضيح لو حصل حفظ */
+function queueCommit(q){
+  if (!q || !q.items.length || !Sim.pnr) return '';
+  const loc = q.items[0].loc;
+  if (!Sim.pnr.locator || Sim.pnr.locator !== loc) return '';
+  if (!Sim.pnr.changes || !Sim.pnr.changes.length) return '';
+  const r = endTransaction('ET', true);
+  if (r.cls === 'err') return 'CHANGES NOT SAVED';
+  q.items[0].record = cloneQueueData(Sim.saved[loc] || Sim.pnr);
+  return 'ITEM SAVED';
+}
 function queueWork(q){
   if (!q.items.length){
     if (Sim.queueMode){ Sim.pnr=new PNR(); Sim.lastLocator=null; }
@@ -7108,6 +7124,7 @@ function queueWork(q){
 function queueListing(q){
   const items=q.items.slice(0,500);
   Sim.queueView=items;
+  Sim.queueViewQueue=q;
   const out=[`QUEUE VIEW - ${OFFICE} ${queueLabel(q)} ${items.length} FOUND ON ${q.items.length} SCANNED`,
     'NO.  NAME             RLOC    PROVIDER     DATE   BRDOFF  ST  PLACED'];
   for (const [i,item] of items.entries()){
@@ -7149,10 +7166,14 @@ function queueEntry(entry){
   }
   if ((m=/^QS([0-9]{1,2})(?:C([0-9]{1,2}))?(?:D([1-4]))?$/.exec(entry))) return queueWork(trainingQueue(Number(m[1]),Number(m[2]||0),Number(m[3]||1)));
   if (entry==='QD' || entry==='QN' || entry==='QI' || entry==='QIR'){
-    const q=Sim.queueMode;
+    let q=Sim.queueMode;
+    /* QD من غير دورة مفتوحة: بيدخل على الطابور اللي اتعرض بـ QV، مش يقول فاضي وهو فيه عنصر */
+    if (!q && entry==='QD' && Sim.queueViewQueue && Sim.queueViewQueue.items.length) q=Sim.queueViewQueue;
     if (!q || !q.items.length) return bad('QUEUE EMPTY', 'Start a training queue with QS first.');
-    if (entry==='QD') {q.items.push(q.items.shift());return queueWork(q);}
-    if (entry==='QN') {q.items.shift();return queueWork(q);}
+    /* اللي اتعمل على العنصر بيتحفظ قبل ما ننتقل — مش بيترمي في السكوت */
+    const kept = queueCommit(q);
+    if (entry==='QD') {q.items.push(q.items.shift());const r=queueWork(q);if(kept)r.explain=kept+' '+r.explain;return r;}
+    if (entry==='QN') {q.items.shift();const r=queueWork(q);if(kept)r.explain=kept+' '+r.explain;return r;}
     Sim.queueMode=null;
     if (entry==='QIR') {
       Sim.pnr=queuePnr(q.items[0]); Sim.lastLocator=Sim.pnr.locator;
@@ -7162,7 +7183,7 @@ function queueEntry(entry){
     return ok('IGNORED');
   }
   if ((m=/^QV\/([0-9]{1,2})(?:C([0-9]{1,2}))?(?:D([1-4]))?$/.exec(entry))){
-    if (Sim.queueMode) return bad('CHECK FORMAT', 'Exit queue processing before opening a read-only queue list.');
+    /* عرض الطابور للقراية مسموح جوه الدورة كمان */
     return queueListing(trainingQueue(Number(m[1]),Number(m[2]||0),Number(m[3]||1)));
   }
   if ((m=/^QV([1-9][0-9]{0,2})$/.exec(entry))){
