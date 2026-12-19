@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 192 -->
+<!-- AMADEUS-SIM BUILD 193 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -10412,10 +10412,12 @@ function atcEntry(entry){
       if (rec && rec.segKey != null) return rec.segKey !== curKey || !!P.reissueRequired;
       return true;
     });
-    if (pickPax && stalePax.length && !stalePax.includes(pickPax))
+    if (pickPax && stalePax.length && !stalePax.includes(pickPax)){
+      if (P.tst) P.tst.paxTarget = null;   /* الرفض مايسيبش تحديد عالق */
       return bad('INVALID - TICKET ALREADY ISSUED',
         'مستند P' + pickPax + ' مطابق لخط السفر الحالي — مفيش حاجة تتبدّل فيه. ' +
         'لو فيه راكب تاني محتاج إعادة إصدار اكتب TTP من غير /P.');
+    }
     const needPax = pickPax ? [pickPax] : stalePax;
     const anyReissued = !!(P.reissuedPax && Object.keys(P.reissuedPax).length);
     if (!needPax.length && anyReissued)
