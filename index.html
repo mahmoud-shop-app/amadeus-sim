@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 143 -->
+<!-- AMADEUS-SIM BUILD 144 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5162,6 +5162,7 @@ const COND = {
   'GROUP RESTRICTED':                 [2115,  'إصدار تذاكر المجموعة مش في المحاكي: بيتعمل مع شركة الطيران بره الشاشة. المحاكي بيقف عند TST المجموعة مسعّر مع الـtour code والـendorsement.'],
   'NEED GROUP NAME':                  [1980,  'محتاج اسم مجموعة على الحجز: NG<عدد المسافرين><اسم المجموعة>.'],
   /* اسم مجموعة قصير: مفيش نص بكده في جدول رسايل الهوست، فالنص المطبوع ده بتاعنا (ملاحظة تدريب). */
+  'INVALID PASSENGER TYPE CODE':      [4213,  'نوع المسافر مش من الأنواع اللي المحاكي بيسعّرها. المسموح: ADT (بالغ) · CHD (طفل) · INF (رضيع) · INS (رضيع بمقعد، بيتسعّر رضيع).'],
   'GROUP NAME TOO SHORT':             [1980,  'اسم المجموعة لازم 3 حروف على الأقل. الاسم اللي حرفين بيرفضه أماديوس. (النص المطبوع ده بتاع المحاكي — مفيش كود مطابق في جدول الهوست.)', 'GROUP NAME TOO SHORT'],
   'RESTRICTED/NEED GROUP NAME':       [3085,  'بيع المجموعة محتاج اسم مجموعة الأول: NG<عدد><اسم>.'],
   'CHECK NUMBER IN GROUP':            [2605,  'عدد الأسماء بيعدّي عدد مسافري المجموعة.'],
@@ -5757,6 +5758,17 @@ function cmdNG(entry){
   if (named > total)
     return bad('CHECK NUMBER IN GROUP', 'على الحجز ' + named + ' اسم، والعدد اللي كتبته ' + total + '. زوّد العدد أو امسح أسماء الأول (XE).');
   const had = Sim.pnr.groupName;
+  /* تغيير اسم مجموعة موجود بيطلب إعادة الإدخال (نص 9020): أول مرة تحذير ومفيش تغيير،
+     والتاني بنفس الاسم بيطبّق. */
+  if (had && had !== name){
+    const pend = Sim.pnr.groupPending;
+    if (!pend || pend.name !== name || pend.total !== total){
+      Sim.pnr.groupPending = { name, total };
+      return warn('WARNING : GROUP NAME CHANGE WILL FORCE ET - REENTER INPUT',
+        'اسم المجموعة على الحجز "' + had + '". لو متأكد من "' + name + '" اكتب نفس الإدخال تاني وهو هيتغيّر — والتغيير بيفرض إعادة إصدار التذاكر.');
+    }
+  }
+  Sim.pnr.groupPending = null;
   Sim.pnr.groupName = name;
   Sim.pnr.group = { total, named, left: Math.max(0, total - named) };
   Sim.pnr.logChange('NG', String(total) + name);
@@ -5810,6 +5822,14 @@ function cmdNM(entry){
     body = body.replace(im[0], '').trim();
   }
 
+  /* نوع المسافر: المحاكي بيسعّر ADT وCHD وINF بس. أي كود تاني (YTH/SRC/...) مفيش له أجرة هنا،
+     فبنرفضه بدل ما نحوّله لبالغ بصمت — الاسم بيقول حاجة والتذكرة بتطلع حاجة تانية. */
+  const ptcAny = /\(\s*([A-Z]{3})\s*\//.exec(body);
+  if (ptcAny && ['CHD', 'INF', 'INS'].indexOf(ptcAny[1]) < 0 && ptcAny[1] !== 'ADT')
+    return bad('INVALID PASSENGER TYPE CODE',
+      'المحاكي بيسعّر ADT (بالغ) وCHD (طفل) وINF (رضيع) بس. النوع ' + ptcAny[1] + ' مفيش له أجرة في المحاكي، ' +
+      'ومش هنحوّله لبالغ من غير ما تعرف. شيل الكود من الاسم أو استخدم ADT/CHD/INF.');
+
   /* تقسيم الأسماء: كل اسم بيبدأ بلقب وبعده /. الحدود بين الأسماء بتيجي بعد قوس (CHD/…) أو بعد اللقب،
      مش أي مسافة — عشان "JONES/CANDY MS(CHD/05APR24)JONES/TOM MR" يبقوا اسمين مش اسم ملخبط. */
   const marked = body
@@ -5827,6 +5847,9 @@ function cmdNM(entry){
     const lead = /^(\d+)/.exec(rest);
     if (lead){ per = Math.max(1, Number(lead[1])); rest = rest.slice(lead[0].length).trim(); }
     let ptc = 'ADT', dob = null;
+    /* INS = رضيع بمقعد: مفيش له أجرة لوحده في المحاكي، فبياخد PTC الرضيع (INF)
+       بدل ما يتحوّل لبالغ كامل بصمت. الاسم بيفضل معروض (INS). */
+    if (/\(\s*INS\s*\)/.test(rest)) ptc = 'INF';
     const ownChd = /\(\s*CHD\/(\d{2}[A-Z]{3}\d{2})\s*\)/.exec(rest);
     if (ownChd){ ptc = 'CHD'; dob = ownChd[1]; rest = rest.replace(ownChd[0], '').trim(); }
     const slash = rest.indexOf('/');
@@ -6629,8 +6652,14 @@ function pricePnr(entry, withTst){
     forPax: paxWant
   };
   if (withTst){
+    /* كل تسعير بيعمل TST برقمه: الريكورد بياخد أكتر من TST (واحد لكل مسافر لو سعّرت بـ/P).
+       إعادة تسعير نفس الراكب بتشيل الـTST القديم من الأكتيف وتسيبه في السجل لـTTH. */
+    Sim.pnr.tsts = Sim.pnr.tsts || [];
+    tst.number = 'TST' + String(Sim.pnr.tsts.length + 1).padStart(5, '0');
+    Sim.pnr.tsts = Sim.pnr.tsts.filter(x => (x.forPax || null) !== (tst.forPax || null));
+    Sim.pnr.tsts.push(tst);
     Sim.pnr.tst = tst;
-    L.push('TST00001 ' + OFFICE + ' ' + AGENT_SIGN + '/SU ' + ddmmm(simNow()) + ' I 0 LD ' + lastTktDate() + '  OD ' + tst.od);
+    L.push(tst.number + ' ' + OFFICE + ' ' + AGENT_SIGN + '/SU ' + ddmmm(simNow()) + ' I 0 LD ' + lastTktDate() + '  OD ' + tst.od);
   }
   Sim.lastFare = fare;
   ev(withTst ? 'FXP' : 'FXX', { total, currency: cur, basis: fare.basis, pax });
@@ -6858,7 +6887,10 @@ function cmdTQT(entry){
   L.push(t.pricingEntry);
   Sim.pnr.names.forEach((n, i) => {
     const line = ' ' + (i+1) + '.' + n.last + '/' + n.first + (n.title ? ' ' + n.title : '');
-    const amount = (t.amounts && t.amounts[i] != null) ? t.amounts[i] : null;
+    /* TST مسعّر لمسافر واحد (FXP/P<n>) عنده مبلغ واحد: بنعرضه على سطر الراكب ده بس */
+    const amount = t.forPax
+      ? (i + 1 === t.forPax ? (t.amounts && t.amounts[0]) : null)
+      : ((t.amounts && t.amounts[i] != null) ? t.amounts[i] : null);
     L.push(line.padEnd(30) + paxPtc(n) + (amount != null ? '  ' + f.currency + ' ' + amount.toFixed(2) : ''));
   });
   const tqtBases = (f && f.legBases) || [];
@@ -6961,6 +6993,9 @@ function cmdTTP(entry){
       'إصدار تذاكر المجموعة مش في المحاكي: مفيش أمر موثّق لإصدار تذاكر مجموعة — ده بيتعمل مع شركة الطيران بره الشاشة. ' +
       'المحاكي بيقف عند TST المجموعة مسعّر (TTK) مع الـtour code والـendorsement.');
   const targets = opt.pax.length ? opt.pax : (tstPax ? [tstPax] : pending);
+  /* TST لكل راكب: التذكرة بتاخد مبلغ الـTST بتاع صاحبها — مش مبلغ محسوب من مكان تاني */
+  const tstFor = n => ((P.tsts || []).filter(x => x.forPax === n).slice(-1)[0]) ||
+    ((P.tst && P.tst.forPax == null) ? P.tst : null);
   if (!targets.length) return bad('INVALID - TICKET ALREADY ISSUED',
     'كل المسافرين على الحجز عندهم تذاكر. لو محتاج إعادة إصدار، ده مسار تاني (Amadeus Ticket Changer).');
   const noSuch = targets.find(i => !names[i - 1]);
@@ -6988,11 +7023,19 @@ function cmdTTP(entry){
   const toElem = n => (segEls.indexOf(n) >= 0 ? n : (segEls[n - 1] != null ? segEls[n - 1] : null));
   /* لو الـTST مسعّر على جزء من الرحلة (FXP/S)، التذكرة بتغطي نفس الجزء بس */
   const tstPos = (t && t.segPositions && t.segPositions.length) ? t.segPositions : null;
+  /* TTP/S على TST بيغطي الرحلة كلها مرفوض: مبلغ الـTST مالوش تقسيم بالسيجمنت،
+     فالإصدار بجزء كان بيصدر بمبلغ الرحلة كلها. */
+  if (opt.segs.length && !tstPos)
+    return bad('TST EXISTS - INVALID SEGMENT SELECT',
+      'الـTST على الحجز بيغطي الرحلة كلها، فمينفعش تصدر جزء منها بمبلغ الكل. عايز جزء؟ سعّره لوحده الأول: FXP/S<رقم السيجمنت> وبعدها TTP.');
   const tstElems = tstPos ? tstPos.map(n => segEls[n - 1]).filter(x => x != null) : null;
   const chosen = opt.segs.length ? opt.segs.map(toElem) : (tstElems && tstElems.length ? tstElems : segEls);
   if (chosen.some(n => n == null)) return bad('CHECK SEGMENT ENTRY', 'مفيش سيجمنت بالرقم ده. اكتب TTP/S ورقم السيجمنت زي ما هو في RT.');
   const segTok = (chosen.length === segEls.length && segEls.length) ? String(segEls[segEls.length - 1]) : chosen.join(',');
 
+  const noTst = targets.filter(n => !tstFor(n));
+  if (noTst.length) return bad('PASSENGER NOT IN TST',
+    'المسافر ' + noTst.map(n => 'P' + n).join(', ') + ' مفيش له TST مسعّر على الحجز. سعّر له الأول: FXP/P' + noTst[0] + ' وبعدها TTP.');
   /* في أماديوس كل راكب بياخد تذكرة لوحده: FA PAX للبالغ و FA INF للطفل الرضيع */
   const faLines = [];
   targets.forEach(paxNum => {
@@ -7001,7 +7044,9 @@ function cmdTTP(entry){
     const serial = String(Math.floor(1000000000 + Math.random() * 8999999999)).slice(0, 10);
     const tkt = prefix + '-' + serial;
     /* المبلغ اللي على الورقة هو اللي على الـTST — مش إعادة حساب بنسبة تانية */
-    const amount = (t.amounts && t.amounts[paxNum - 1] != null) ? t.amounts[paxNum - 1] : paxFareAmount(t.fare, n);
+    const own = tstFor(paxNum) || t;
+    const amount = own.forPax === paxNum ? (own.amounts && own.amounts[0])
+      : ((own.amounts && own.amounts[paxNum - 1] != null) ? own.amounts[paxNum - 1] : paxFareAmount(own.fare, n));
     P.ticketNumbers.push(tkt);
     P.tickets.push({ pax: paxNum, num: tkt, amount, ptc, segs: chosen.slice() });
     P.issuedPax[paxNum] = tkt;
@@ -9193,8 +9238,8 @@ function cmdTRF(entry, P){
     if (pend) return ok(refundBlock(pend),
       'ده سجل الاسترداد المعلّق اللي بتشتغل عليه. عدّل اللي محتاجه بـ TRFU، وبعدين TRFP للتنفيذ، أو TRFIG تلغيه.');
     const docs = (P.ticketNumbers || []).slice();
-    if (docs.length > 1) return bad('TICKET NUMBER NOT ENTERED',
-      'على الحجز ' + docs.length + ' تذاكر (' + docs.join(' / ') + '). اكتب TRF<رقم التذكرة> أو TRF/L<سطر FA> عشان تحدد المستند اللي بيترد.');
+    if (docs.length > 1) return { out: errText('TICKET NUMBER NOT ENTERED') + '\n' + docs.join('\n'), cls: 'err',
+      explain: 'على الحجز ' + docs.length + ' تذاكر. اكتب TRF<رقم التذكرة> أو TRF/L<سطر FA> عشان تحدد المستند اللي بيترد.' };
   }
   /* اختيار EMD: TRF<رقم الـEMD> · TRF/L<سطر الـEMD> · TRF/EMD */
   const emdWant = /\/EMD/.test(raw);
