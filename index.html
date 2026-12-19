@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 134 -->
+<!-- AMADEUS-SIM BUILD 135 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -1013,6 +1013,7 @@ html,body{overflow-x:hidden}
     </span>
     <button class="ico" id="ico-more" title="More">More <span class="car">&#9662;</span></button>
     <button class="act" id="btn-ir" type="button">Ignore (IG)</button>
+    <button class="act" id="btn-clearall" type="button" title="Delete every saved training record from this browser">Clear all work</button>
     <span class="splitact">
       <button class="act primary" id="btn-er" type="button">Save (ER)</button>
       <button class="act primary caret" id="btn-er2" type="button">&#9662;</button>
@@ -5331,6 +5332,43 @@ class Session {
 
 let Sim = new Session();   // points at the work area being used
 
+/* ------------------------------------------------------------------
+   حفظ الريكوردات بين الجلسات: الحجوزات المحفوظة بتتخزن في المتصفح،
+   فالتلميذ يقدر يرجع لتمرينه بعد ما يقفل الصفحة أو يعمل refresh.
+   ------------------------------------------------------------------ */
+const RECORD_STORE_KEY = 'amadeus-sim-records-v1';
+function persistRecords(){
+  if (typeof localStorage === 'undefined' || !Sim || !Sim.saved) return;
+  try {
+    const plain = {};
+    Object.keys(Sim.saved).forEach(loc => { plain[loc] = JSON.parse(JSON.stringify(Sim.saved[loc])); });
+    localStorage.setItem(RECORD_STORE_KEY, JSON.stringify({ at: Date.now(), records: plain }));
+  } catch (e) { /* المتصفح رافض التخزين — الشغل بيفضل في الذاكرة بس */ }
+}
+function loadRecords(){
+  if (typeof localStorage === 'undefined') return 0;
+  let raw = null;
+  try { raw = localStorage.getItem(RECORD_STORE_KEY); } catch (e) { return 0; }
+  if (!raw) return 0;
+  let data = null;
+  try { data = JSON.parse(raw); } catch (e) { return 0; }
+  if (!data || !data.records) return 0;
+  let n = 0;
+  Object.keys(data.records).forEach(loc => {
+    try {
+      const p = Object.assign(new PNR(), data.records[loc]);
+      /* التواريخ راجعة كنصوص بعد التخزين: السيجمنتس بتتفك بـ parseDDMMM */
+      (p.segments || []).forEach(sg => { if (typeof sg.dt === 'string' && typeof parseDDMMM === 'function'){ const d = parseDDMMM(sg.dt); if (d) sg.dt = d; } });
+      Sim.saved[loc] = p; n++;
+    } catch (e) {}
+  });
+  return n;
+}
+function clearStoredRecords(){
+  if (typeof localStorage === 'undefined') return;
+  try { localStorage.removeItem(RECORD_STORE_KEY); } catch (e) {}
+}
+
 function ev(type, data){ Sim.log.push({ type, at: Date.now(), data: data || {} }); }
 
 function ok(out, explain){ return { out: out || '', cls:'', explain: explain || '' }; }
@@ -5957,6 +5995,7 @@ function endTransaction(entry, redisplay){
   const loc = Sim.pnr.locator;
   Sim.pnr.history.push({entry, at:simNow(), receivedFrom:Sim.pnr.receivedFrom, original, changes});
   Sim.saved[loc] = clonePnr(Sim.pnr);
+  if (typeof persistRecords === 'function') persistRecords();
   /* جوه دورة الطابور: العنصر المفتوح بياخد نسخة الحفظ، وإلا التعديل يضيع عند الانتقال */
   if (Sim.queueMode && Sim.queueMode.items && Sim.queueMode.items[0] && Sim.queueMode.items[0].loc === loc)
     Sim.queueMode.items[0].record = clonePnr(Sim.pnr);
@@ -5968,6 +6007,9 @@ function endTransaction(entry, redisplay){
     : '';
   const shown = warnLine + Sim.pnr.display();
   Sim.lastLocator = loc;
+  /* ER بيعرض الحجز بعد الحفظ (وده الصح)، بس الحجز بقى مقفول:
+     أول أمر حجز بعده (AN/SS/NM/AP/RF/TK/FP) بيبدأ ريكورد جديد بلوكيتر جديد. */
+  Sim.pnrClosed = !!redisplay;
   if (!redisplay) Sim.pnr = new PNR();
   ev('EOT', { locator:loc, mode:entry });
   return good(redisplay ? shown : ('END OF TRANSACTION COMPLETE - ' + loc),
@@ -7121,6 +7163,13 @@ function cmdFP(entry){
 function runEntry(raw){
   const entry = String(raw || '').trim().toUpperCase().replace(/\s+/g, ' ');
   if (!entry) return ok('');
+  /* حجز جديد بعد ER: الحجز القديم اتحفظ ومقفول، فأول أمر حجز بيفتح ريكورد جديد */
+  /* بعد ER: أول أمر بعده لو حجز جديد (AN/SS) بيفتح ريكورد جديد؛ أي أمر تاني بيكمّل على
+     الحجز المعروض ويفتحه تاني (زي أماديوس لما الحجز يفضل معروض بعد الحفظ). */
+  if (Sim.pnrClosed){
+    if (/^(AN|SS)/.test(entry)) Sim.pnr = new PNR();
+    Sim.pnrClosed = false;
+  }
   let m;
   if (typeof trainingBestPricer === 'function'){const bp=trainingBestPricer(entry,Sim.pnr);if(bp)return bp;}
   if (typeof trainingSplitEntry === 'function'){
@@ -7247,6 +7296,11 @@ function runEntry(raw){
   if (m) return cmdSeats(entry, m);
   m = /^(\d+)\/(HK|HL|HN|KK|KL|UC|UN|NO|TK|TL)$/.exec(entry);
   if (m) return cmdStatus(entry, m);
+  /* الحالة بتتكتب <رقم العنصر>/<الحالة>. اللي بيكتبها بالعكس (UN2) بيتقاله الشكل الصح */
+  /* الوكيل بيكتب الحالة قبل الرقم (UN2) كتير: بنقبلها ونعمل نفس الشغل،
+     والرد بيقول الشكل القياسي (2/UN) عشان يتعلمه. */
+  m = /^(HK|HL|HN|KK|KL|UC|UN|NO|TK|TL)(\d+)$/.exec(entry);
+  if (m) return cmdStatus(m[2] + '/' + m[1], [entry, m[2], m[1]]);
 
   return bad('INVALID FORMAT', 'الأمر ده مش من أوامر المحاكي. اضغط «الأوامر» فوق وتشوف الصيغ المتاحة، أو اكتب HE وبعده كود الأمر.');
 }
@@ -7986,8 +8040,9 @@ function tstEditBlock(P){
     (t.lastTkt || lastTktDate()) + '  OD ' + t.od);
   L.push('T-');
   (P.names || []).forEach((n, i) => {
-    L.push(' ' + (i + 1) + '.' + (n.last || '') + '/' + (n.first || '') + (n.title ? ' ' + n.title : '') +
-      ''.padEnd(24) + 'ADT');
+    const nm = (n.last || '') + '/' + (n.first || '') + (n.title ? ' ' + n.title : '');
+    /* نوع المسافر من الاسم نفسه: بالغ/طفل/رضيع — مش ADT ثابت لكل الصفوف */
+    L.push(' ' + (i + 1) + '.' + nm.padEnd(24) + String((typeof paxPtc === 'function' ? paxPtc(n) : (n.ptc || 'ADT'))));
   });
   (t.segments || P.segments).forEach((sg, i) => {
     const dt = sg.dt instanceof Date ? sg.dt : (parseDDMMM(sg.dt) || simNow());
@@ -11851,6 +11906,17 @@ document.addEventListener('keydown', ev => {
 
 $('#btn-ir').addEventListener('click', () => { const a = AREAS[activeArea]; a.input.value = 'IG'; submit(a); });
 $('#btn-er').addEventListener('click', () => { const a = AREAS[activeArea]; a.input.value = 'ER'; submit(a); });
+/* مسح كل شغل التدريب المحفوظ في المتصفح — مش بيمسح الشاشة بس، بيمسح الريكوردات كلها */
+const clearAllBtn = document.getElementById('btn-clearall');
+if (clearAllBtn) clearAllBtn.addEventListener('click', () => {
+  if (!window.confirm('Delete every saved training record in this browser?')) return;
+  if (typeof clearStoredRecords === 'function') clearStoredRecords();
+  Object.keys(AREAS).forEach(k => { const s = AREAS[k].session; if (s && s.reset) s.reset(); });
+  const a = AREAS[activeArea];
+  if (a && a.session) { Sim = a.session; }
+  if (typeof render === 'function') render();
+  if (a && a.input) { a.input.value = ''; a.input.focus(); }
+});
 $('#t-close').addEventListener('click', () => toggleTraining(false));
 /* Start: يفتح صفحة أوامر جديدة جنب اللي مفتوحة، ولها برومبت وسكرول لوحدها */
 /* تابات صفحات الأوامر تحت شريط التابات (زي شاشته) */
@@ -12187,6 +12253,13 @@ function demoBoot(){
     setActive('A');
   }
   if (!raw){ try { demoBoot(); } catch (e) { } }
+  /* ريكوردات الجلسات السابقة: بترجع من المتصفح، فالتلميذ بيكمّل تمرينه بعد refresh */
+  try {
+    if (typeof loadRecords === 'function'){
+      const a0 = AREAS[activeArea] || AREAS.A;
+      if (a0 && a0.session){ Sim = a0.session; loadRecords(); }
+    }
+  } catch (e) { }
   updateStatus();
 })();
 
