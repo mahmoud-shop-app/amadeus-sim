@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 179 -->
+<!-- AMADEUS-SIM BUILD 180 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7406,7 +7406,7 @@ function cmdTTP(entry){
 function cmdXE(entry){
   if (!Sim.pnr) return noPnr();
   /* بعد IG الريكورد بيتقفل: مفيش work area تتلغي منها عناصر — الرسالة تقول كده مش SEGMENT DOES NOT EXIST */
-  if (Sim.pnrClosed) return bad('NO PNR IN AAA',
+  if (Sim.pnrClosed || (!Sim.pnr.locator && !Sim.pnr.numbered().length)) return bad('NO PNR IN AAA',
     'الريكورد اتقفل بـIG، فمفيش حجز في الـwork area يتلغي منه. اعرضه الأول: RT<اللوكيتر> وبعدها XE.');
   const m = /^XE\s*(\d+(?:\s*(?:-|,)\s*\d+)*)$/.exec(entry);
   if (!m) return bad('CHECK FORMAT', 'صيغة الإلغاء: XE + رقم العنصر. مثال: XE2 أو XE3-5 أو XE2,5');
@@ -8996,6 +8996,10 @@ function issueExchange(P, ending){
     reissues: (old.reissues || 0) + 1
   };
   nt.coupons.forEach(c => { c.basis = t.fare.basis; });
+  /* كوبونات المستند المتبدل بقت E (المستردة تفضل R): من غير كده التبادل الجاي
+     بيفضل يختار المستند القديم، وسلسلة FO بتفضل بتشاور على الأصل. */
+  (tk.coupons || []).forEach(c => { if (c && c.status !== 'R') c.status = 'E'; });
+  setDocCoupons(P, tk.num, (tk.coupons || []).map(c => c.status || 'E'));
   /* المستند الحالي بقى الجديد — من غيره TWD بيفضل يقرا المستند القديم من الكاش */
   P.eticket = nt;
   /* التذكرة الجديدة مطابقة لخط السفر الحالي. علامة «محتاج إعادة إصدار» بتتشال بس لما
@@ -10160,6 +10164,7 @@ function cmdTRDC(entry, P){
     });
     /* الاسترداد اتلغى: سطر RFND بتاعه بيتشال من التقرير كمان */
     tjqDropDoc(P, tk.num, ['RFND']);
+    if (typeof syncRecord === 'function') syncRecord(P);
     ev('TRDC', { doc: tk.num, refund: true });
     return ok('OK - DOCUMENT(S) CANCELLED',
       'الاسترداد اللي اتعمل على التذكرة ' + tk.num + ' في نفس اليوم اتلغى: الكوبونات رجعت O وخط FA رجع ET. ' +
@@ -10181,6 +10186,8 @@ function cmdTRDC(entry, P){
   P.voided = { at: simNow(), doc: tk.num };
   /* المستند الملغي مش بيع: سطر TKTT/EMDS بتاعه بيتشال من تقرير اليوم */
   tjqDropDoc(P, tk.num, ['TKTT', 'EMDS', 'EXCH']);
+  /* الحالة V لازم تتحفظ مع الريكورد — من غير كده RT بيرجّع الكوبون O (نفس عيب الاسترداد) */
+  if (typeof syncRecord === 'function') syncRecord(P);
   ev('TRDC', { doc: tk.num });
   return ok('OK - DOCUMENT(S) CANCELLED',
     'التذكرة ' + tk.num + ' اتلغت (void) في نفس يوم الإصدار: كل الكوبونات بقت V، ورقمها بيتشال من المبيعات. ' +
