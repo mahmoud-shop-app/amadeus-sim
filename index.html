@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 96 -->
+<!-- AMADEUS-SIM BUILD 97 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5454,6 +5454,21 @@ function cmdSI(entry){
 }
 
 /* ---------------- NM : names ---------------- */
+/* NG — اسم المجموعة على الحجز (حجز المجموعات بيبدأ بالاسم ده) */
+function cmdNG(entry){
+  if (!Sim.pnr) return noPnr();
+  if (Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'بعد الإصدار مينفعش تضيف أو تغيّر اسم مجموعة.');
+  const m = /^NG(.+)$/.exec(entry);
+  if (!m) return bad('NEED GROUP NAME', 'NG<اسم المجموعة> — مثال: NGTRAINING GROUP.');
+  const name = m[1].trim();
+  if (name.length < 3) return bad('NEED GROUP NAME', 'اسم المجموعة لازم يكون 3 حروف على الأقل.');
+  Sim.pnr.groupName = name;
+  Sim.pnr.logChange('NG', name);
+  ev('NG', { name });
+  return ok(Sim.pnr.display(),
+    'الحجز بقى حجز مجموعة باسم "' + name + '". من هنا ينفع تضيف أكتر من 9 مسافرين، والبيع بيبقى بند مجموعة (/SG) وسعر المجموعة بيختلف عن السعر العادي.');
+}
+
 function cmdNM(entry){
   if (!Sim.pnr) return noPnr();
   /* بعد الإصدار مفيش إضافة أو تغيير في الأسماء — ID codes بس */
@@ -5474,6 +5489,11 @@ function cmdNM(entry){
   const firsts = parts.slice(1);
   if (firsts.length < count) return bad('INVALID FORMAT', 'NM count does not match the number of names.');
 
+  /* تسعة مسافرين هو حد الحجز العادي — العاشر محتاج حجز مجموعة باسم، والرفض قبل ما الاسم يتضاف */
+  const seatedBefore = Sim.pnr.names.filter(n => String(n.ptc || 'ADT').toUpperCase() !== 'INF').length;
+  if (seatedBefore + count > 9 && !Sim.pnr.groupName)
+    return bad('NAMES EXCEED 9 - NEED CORPORATION/GROUP NAME',
+      'الحجز العادي بياخد 9 مسافرين بالكتير. لعشرة أو أكتر لازم حجز مجموعة: NG<اسم المجموعة> الأول، وبعدها البيع بيبقى مجموعة (/SG) وسعر المجموعة بيختلف.');
   firsts.slice(0, count).forEach(fp => {
     let ptc = 'ADT', dob = null, clean = fp;
     const chd = /\(\s*CHD\/(\d{2}[A-Z]{3}\d{2})\s*\)/.exec(fp);
@@ -5979,15 +5999,23 @@ function pricePnr(entry, withTst){
   if (!fare) return bad('NO FARE', 'مفيش سعر مسجّل للمسار ده في المحاكي.');
   /* السعر بيتحسب لكل مسافر بنوعه: ADT كامل، CHD بنسبة الطفل، INF بنسبة الرضيع */
   const names = (Sim.pnr.names.length ? Sim.pnr.names : [{ last:'TEST', first:'PAX', title:'MR', ptc:'ADT' }]);
-  const amounts = names.map(n => paxFareAmount(fare, n));
-  const pax = Math.max(1, names.length);
+  /* FXP/P<n> بيسعّر المسافر ده لوحده ويعمل TST ليه — زي TTP/P<n> في الإصدار */
+  const paxWantM = /\/P(\d+)/.exec(String(entry || ''));
+  const paxWant = paxWantM ? Number(paxWantM[1]) : null;
+  if (paxWant != null && !names[paxWant - 1])
+    return bad('INVALID PASSENGER', 'مفيش مسافر بالرقم ' + paxWant + '. اعرض الحجز وشوف ترتيب الأسماء.');
+  const idxList = paxWant != null ? [paxWant - 1] : names.map((_, i) => i);
+  const amountsAll = names.map(n => paxFareAmount(fare, n));
+  const amounts = idxList.map(i => amountsAll[i]);
+  const pax = paxWant != null ? 1 : Math.max(1, names.length);
   const total = Math.round(amounts.reduce((a, v) => a + v, 0) * 100) / 100;
   const cur = fare.currency;
   /* الـTST بيعرض أجرة نوع المسافر المسعّر: الطفل والرضيع على نسبة من نفس الـfare basis،
      والضرايب زي ما هي. لو الحجز فيه أكتر من نوع، سطر كل مسافر فوق بيقول مبلغه. */
   const ptcSeen = [];
-  names.forEach(n => { const p = paxPtc(n); if (ptcSeen.indexOf(p) < 0) ptcSeen.push(p); });
-  const ptcOne = ptcSeen.length === 1 ? ptcSeen[0] : 'ADT';
+  idxList.forEach(i => { const p = paxPtc(names[i]); if (ptcSeen.indexOf(p) < 0) ptcSeen.push(p); });
+  /* مع /P الأجرة بتتحفظ كاملة والتصعيد لنوع المسافر بيحصل وقت الإصدار */
+  const ptcOne = paxWant != null ? 'ADT' : (ptcSeen.length === 1 ? ptcSeen[0] : 'ADT');
   const ptcMul = PTC_MUL[ptcOne] || 1;
   /* السعر اللي بيتحاسب عليه: اتجاه واحد لو المسار سيجمنت واحد، ذهاب وعودة لو زوج */
   const chargeBase = itf.fare.base;
@@ -5997,8 +6025,8 @@ function pricePnr(entry, withTst){
   });
 
   const L = [];
-  names.forEach((n, i) => L.push(String(i + 1).padStart(2, '0') + ' ' +
-    ((n.last || '') + '/' + (n.first || '') + (n.title ? ' ' + n.title : '')).trim().padEnd(24) + paxPtc(n)));
+  idxList.forEach(i => { const n = names[i]; L.push(String(i + 1).padStart(2, '0') + ' ' +
+    ((n.last || '') + '/' + (n.first || '') + (n.title ? ' ' + n.title : '')).trim().padEnd(24) + paxPtc(n)); });
   L.push('');
   L.push('LAST TKT DTE ' + lastTktDate() + ' LT in POS');
   L.push('-'.repeat(60));
@@ -6016,10 +6044,10 @@ function pricePnr(entry, withTst){
   L.push(cur + ' ' + fare.taxTotal.toFixed(2).padStart(9) + '   XT ' + taxLine);
   /* نوع مسافر واحد = سطر واحد زي الأول. أنواع مختلفة = سطر لكل نوع وبعده الإجمالي */
   const ptcGroups = [];
-  names.forEach((n, i) => {
-    const ptc = paxPtc(n);
+  idxList.forEach((i, k) => {
+    const ptc = paxPtc(names[i]);
     const g = ptcGroups.find(x => x.ptc === ptc);
-    if (g) g.count++; else ptcGroups.push({ ptc, count: 1, amount: amounts[i] });
+    if (g) g.count++; else ptcGroups.push({ ptc, count: 1, amount: amounts[k] });
   });
   if (ptcGroups.length === 1){
     L.push(cur + ' ' + total.toFixed(2).padStart(9) + (pax > 1 ? '   ' + pax + ' PAX' : ''));
@@ -6048,7 +6076,8 @@ function pricePnr(entry, withTst){
     number: 'TST00001', created: ddmmm(simNow()), pricingEntry: withTst ? 'FXP' : 'FXX',
     lastTkt: lastTktDate(), od: s.org + Sim.pnr.segments[Sim.pnr.segments.length-1].dst,
     fare: tstFare, pax, total, currency: cur, segments: Sim.pnr.segments.filter(sg => !sg.arnk),
-    ptcs: ptcGroups.map(g => g.ptc), amounts, ptc: ptcOne, construction: itf.construction
+    ptcs: ptcGroups.map(g => g.ptc), amounts, ptc: ptcOne, construction: itf.construction,
+    forPax: paxWant
   };
   if (withTst){
     Sim.pnr.tst = tst;
@@ -6363,7 +6392,11 @@ function cmdTTP(entry){
     P.ticketNumbers.forEach((t, i) => { P.issuedPax[i + 1] = t; });
   }
   const pending = names.map((_, i) => i + 1).filter(i => !P.issuedPax[i]);
-  const targets = opt.pax.length ? opt.pax : pending;
+  /* TST مسعّر لمسافر واحد (FXP/P<n>) مايتصدرش لغيره */
+  const tstPax = (P.tst && P.tst.forPax) || null;
+  if (tstPax && opt.pax.length && opt.pax[0] !== tstPax)
+    return bad('NO TST', 'الـTST المسعّر على الحجز لـ P' + tstPax + ' بس. سعّر للمسافر ده الأول: FXP/P' + opt.pax[0] + '.');
+  const targets = opt.pax.length ? opt.pax : (tstPax ? [tstPax] : pending);
   if (!targets.length) return bad('INVALID - TICKET ALREADY ISSUED',
     'كل المسافرين على الحجز عندهم تذاكر. لو محتاج إعادة إصدار، ده مسار تاني (Amadeus Ticket Changer).');
   const noSuch = targets.find(i => !names[i - 1]);
@@ -6677,6 +6710,7 @@ function runEntry(raw){
   if (m) return cmdFlightInfo(Number(m[1]));
   if (/^SI/.test(entry)) return cmdSI(entry);
   if (/^SS/.test(entry)) return cmdSS(entry);
+  if (/^NG[A-Z0-9]/.test(entry)) return cmdNG(entry);
   if (/^NM/.test(entry)) return cmdNM(entry);
   if (/^AP/.test(entry)) return cmdAP(entry);
   if (/^TK/.test(entry)) return cmdTK(entry);
