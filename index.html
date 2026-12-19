@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 117 -->
+<!-- AMADEUS-SIM BUILD 118 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -2447,6 +2447,13 @@ const ENTRIES = [
     status:'v', src:SRC.refundHow, srcName:'How to refund a ticket' },
 
   /* ---------- الخدمات الإضافية ---------- */
+  { code:'FFN', handler:'FFN', cat:'pnr',
+    en:'Frequent flyer number for one passenger',
+    syn:'FFN<airline><number>/P<pax>',
+    ex:'FFNMS1234567/P1',
+    note:'Puts SSR FQTV on the record, the same element SR FQTV adds. HE SR lists the SSR codes in this build.',
+    status:'p', src:SRC.service, srcName:'How to add special service requests (SSRs) to a PNR' },
+
   { code:'SR', handler:'SR', cat:'pnr',
     en:'Special service request (meal, wheelchair, pet, APIS, contact)',
     syn:'SR<code>[airline][status+count][-text][/S<seg>][/P<pax>]   |   SR*<code>',
@@ -2573,6 +2580,13 @@ const ENTRIES = [
     ex:'AN24DECCAILHR',
     note:'Entry and display format documented. Flight data here is simulated.',
     status:'p', batch:2, src:SRC.availability, srcName:'Reservations Essentials: Availability options' },
+
+  { code:'SN', handler:'SN', cat:'availability',
+    en:'Schedule display for a route on one date',
+    syn:'SN<DDMMM><origin><destination>',
+    ex:'SN20DECCAILHR',
+    note:'Flights with times, flight number, aircraft and the classes open for sale. The layout is the simulator own: no Amadeus page describes it here.',
+    status:'p', src:SRC.availability, srcName:'Reservations essentials: Availability options' },
 
   { code:'SS', handler:'SS', cat:'sell',
     en:'Sell a segment from the display, or sell direct',
@@ -5340,6 +5354,42 @@ function cmdFlightInfo(num){
     (f.cs ? 'الرحلة دي كودشير مع ' + f.cs + '، وعلامة * بعد رقم الرحلة بتقول كده.' : ''));
 }
 
+/* ---------------- SN : schedule display ----------------
+   مفيش صفحة أماديوس عندنا بتوصف شكل عرض الجدول، فالشكل ده اختيار المحاكي:
+   سطر لكل رحلة بالوقت ورقم الرحلة والمسار والطائرة، وتحته الدرجات المتاحة. */
+function cmdSN(entry){
+  const raw = String(entry || '').replace(/^SN\s*/, '').replace(/^\//, '').replace(/\/+$/, '');
+  const hint = 'SN<date><origin><destination> — مثال: SN20DECCAILHR. (الشكل ده اختيار المحاكي: مفيش صفحة أماديوس عندنا بتوصف عرض الجدول.)';
+  if (!raw) return ok('SN - SCHEDULE DISPLAY\nSYNTAX   SN<DDMMM><ORIGIN><DESTINATION>\nEXAMPLE  SN' +
+    (typeof ddmmm === 'function' && typeof simNow === 'function' ? ddmmm(new Date(simNow().getFullYear(), simNow().getMonth(), simNow().getDate() + 20)) : '20DEC') + 'CAILHR\n' +
+    'يعرض رحلات اليوم على الخط بالوقت ورقم الرحلة والمسار والطائرة والدرجات المتاحة.',
+    'الجدول غير الحجز: للبيع اعمل AN على نفس اليوم وبعدها SS من سطر التوفر. (شكل عرض SN هنا اختيار المحاكي — مفيش صفحة أماديوس عندنا بتوصفه.)');
+  const m = /^(\d{1,2})([A-Z]{3})([A-Z]{3})([A-Z]{3})$/.exec(raw);
+  if (!m) return bad('INVALID FORMAT', hint);
+  const dt = parseDateOrNull(m[1] + m[2]);
+  if (!dt) return bad('INVALID DATE', 'التاريخ لازم DDMMM وميكونش عدّى.');
+  const orgTyped = m[3], dstTyped = m[4];
+  const org = (typeof CITY_CODES !== 'undefined' && CITY_CODES[orgTyped]) ? CITY_CODES[orgTyped] : orgTyped;
+  const dst = (typeof CITY_CODES !== 'undefined' && CITY_CODES[dstTyped]) ? CITY_CODES[dstTyped] : dstTyped;
+  if (!AIRPORTS[org] || !AIRPORTS[dst]) return bad('INVALID CITY/AIRPORT CODE', 'Airport codes: ' + Object.keys(AIRPORTS).join(' '));
+  if (org === dst) return bad('INVALID CITY PAIR', '');
+  const rows = availability(org, dst, dt, {});
+  if (!rows) return bad('NO SERVICE BETWEEN REQUESTED CITIES/AIRPORTS', 'مفيش خط بين المدينتين في المحاكي.');
+  if (!rows.length) return bad('NO FLIGHT', 'مفيش رحلات على الخط ده في اليوم ده.');
+  const dow = ['MO','TU','WE','TH','FR','SA','SU'][dowNum(dt)-1];
+  const a = AIRPORTS[dst];
+  const L = [('** AMADEUS SCHEDULE - SN ** ' + (dstTyped || dst) + ' ' + a.city + '.' + a.country).padEnd(58) + '62 ' + dow + ' ' + ddmmm(dt)];
+  L.push('NO  FLIGHT   FROM TO   DEP   ARR  EQP');
+  rows.forEach((f, i) => {
+    L.push(' ' + String(i + 1).padEnd(3) + (f.al + ' ' + f.flt).padEnd(9) + org + '  ' + dst + '   ' + f.dep + '  ' + f.arr + (f.arrNext ? '+1' : '  ') + '  ' + f.eqp);
+    const cls = Object.keys(f.seats).map(k => k + f.seats[k]).join(' ');
+    L.push('    CLASSES ' + cls);
+  });
+  return ok(L.join('\n'),
+    'ده جدول رحلات اليوم المطلوب على الخط: الوقت ورقم الرحلة والمسار والطائرة، وتحتها الدرجات المتاحة بعدد الكراسي. ' +
+    'الجدول مش حجز — لو عايز تحجز، اعمل AN على نفس اليوم وبعدها SS من سطر التوفر.');
+}
+
 /* ---------------- AN : availability display ---------------- */
 
 /* الزمن الفعلي للرحلة: من التوقيت المحلي للمغادرة والوصول مع فرق التوقيت */
@@ -6947,6 +6997,7 @@ function runEntry(raw){
   }
 
   if (/^(?:DAC|DAN|DNA|DNE|DC)/.test(entry)) return cmdDecodeReference(entry);
+  if (/^SN/.test(entry) && typeof cmdSN === 'function') return cmdSN(entry);
   if (/^AN/.test(entry)) return cmdAN(entry);
   if (/^AC/.test(entry)) return cmdAC(entry);
   if (entry === 'MPAN') return Sim.lastNeutral ? ok(Sim.lastNeutral.display) : bad('NO DISPLAY');
@@ -7172,9 +7223,13 @@ function extraEntry(entry){
   }
 
   /* ---- split passenger ---- */
-  if ((m = /^FFN\s*([A-Z0-9]{2})-?([A-Z0-9]{6,})\/P(\d+)$/.exec(entry))){
+  if ((m = /^FFN\s*([A-Z0-9]{2})-?([A-Z0-9]{6,})\/(?:P(\d+)|([A-Z]{2}\d+))$/.exec(entry))){
     if (!Sim.pnr) return bad('NO PNR IN AAA');
-    return ok(P.display ? P.display() : 'SSR FQTV ' + m[1] + ' ' + m[2] + '/P' + m[3]);
+    const who = m[3] || m[4];
+    Sim.pnr.ssrs.push({ text: 'SSR FQTV ' + m[1] + ' HK1 ' + m[1] + m[2] + '/P' + (m[3] || '1') });
+    return ok(Sim.pnr.display(),
+      'رقم عضوية الطيران اتسجل كـ SSR FQTV على المسافر ' + (m[3] ? 'P' + m[3] : who) + '. ' +
+      'الشركة هي اللي بتقبل الرقم في نهاية الترانزاكشن، ولو الرقم غلط بترجّع UC.');
   }
   if ((m = /^DOCS(?:\s|$)/.exec(entry))){
     if (!Sim.pnr) return bad('NO PNR IN AAA');
@@ -9164,12 +9219,24 @@ function practiceSeatEntry(entry,p){
   if (seats.length && names.length!==seats.length) return bad('PASSENGER ASSOCIATION REQUIRED FOR ');
   if (assigned && (!TRAINING_SEAT_ROWS.includes(Number(assigned[1])) || new Set(seats).size!==seats.length || seats.some(s=>TRAINING_SEAT_BLOCKED.has(s)))) return bad('SEAT NOT AVAILABLE');
   const requests=[];
+  let droppedPriced=false;
   for (const row of targets){
     const key=seatRef(row.ref);
     for (const [index,person] of names.entries()) {
       const seat=seats[index]||null;
       if (seat && occupiedTrainingSeat(p,key,seat)) return bad('SEAT NOT AVAILABLE');
-      if (p.ssrs.some(el=>el.practiceSeat && el.practiceSeat.key===key && el.practiceSeat.person===person)) return bad('SEAT NOT AVAILABLE');
+      /* نفس المسافر على نفس السيجمنت: تغيير مقعد — القديم بيتشال (وTSM بتاعه لو مااتصدرش) والجديد بياخد مكانه */
+      const previous=p.ssrs.find(el=>el.practiceSeat && el.practiceSeat.key===key && el.practiceSeat.person===person);
+      if (previous){
+        const linked=(p.tsms||[]).find(t=>previous.sid!=null && t.ssrSid===previous.sid);
+        if (linked && linked.emd) return bad('SERVICE HAS AN ISSUED EMD');
+        p.ssrs.splice(p.ssrs.indexOf(previous),1);
+        if (linked){
+          p.tsms=p.tsms.filter(t=>t!==linked);
+          p.tsms.forEach((t,i)=>{ t.n=i+1; });
+          droppedPriced=true;
+        }
+      }
       const status=m[1] || !seat ? 'NN' : 'HK';
       const label=seat || TRAINING_SEAT_PREFS[requested];
       /* كرسي برقمه ومؤكد = خدمة مدفوعة: الـSSR بيطلع بعلامة / في الأول وSEE RTSTR،
@@ -9182,7 +9249,9 @@ function practiceSeatEntry(entry,p){
     }
   }
   p.ssrs.push(...requests);
-  return ok(p.display());
+  return ok(p.display(), droppedPriced
+    ? 'الكرسي القديم كان مسعّر، فالـTSM بتاعه اتشال مع تغييره. سعّر الكرسي الجديد بـFXG عشان يطلع له TSM وEMD.'
+    : '');
 }
 
 </script>
@@ -9561,7 +9630,9 @@ function cmdPnrHistory(entry,p){
       out.push(`    ${String(seq).padStart(3,'0')} RF-${tx.receivedFrom} DS ${ddmmm(tx.at)}`);
     }
   });
-  return ok(out.join('\n'));
+  return ok(out.join('\n'),
+    'ده سجل التغييرات اللي المحاكي سجّلها على الحجز (الإضافات والإلغاءات وردود الشركة) — عرض عناصر بأرقامها، ' +
+    'مش نسخة حرفية من شاشة RH في أماديوس: شكل السجل الحقيقي مش عندنا مصدر ليه.');
 }
 
 </script>
