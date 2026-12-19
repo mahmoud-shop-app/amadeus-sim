@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 108 -->
+<!-- AMADEUS-SIM BUILD 109 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7360,9 +7360,12 @@ function queueEntry(entry){
   }
   if (entry==='QC' || entry==='QCC') return getQueueCounts(q=>q.c===0);
   if (entry==='QCA') return getQueueCounts(q=>q.c===0 && q.items.length>0);
-  if ((m=/^QE([0-9]{1,2})(?:C([0-9]{1,2}))?(?:-(RT|[A-Z0-9]{6}))?$/.exec(entry))){
-    const keep=m[3]==='RT', byLocator=m[3] && !keep;
-    let p=byLocator ? Sim.saved[m[3]] : Sim.pnr;
+  if ((m=/^QE([0-9]{1,2})(?:C([0-9]{1,2}))?(?:-([A-Z0-9]{2,8}))?$/.exec(entry))){
+    /* QE<q>-RT[<locator>] بيسيب الحجز مفتوح، و QE<q>-<locator> بياخد نسخة محفوظة */
+    const tail=m[3] || '';
+    const keep = tail === 'RT' || (tail.length === 8 && tail.slice(0,2) === 'RT');
+    const byLocator = !keep && /^[A-Z0-9]{6}$/.test(tail);
+    let p=byLocator ? Sim.saved[tail] : Sim.pnr;
     if (!p || p.isEmpty()) return noPnr();
     if (Sim.queueMode) return bad('CHECK FORMAT', 'Exit queue processing before placing a PNR on another queue.');
     if (!byLocator){
@@ -7372,7 +7375,10 @@ function queueEntry(entry){
     }
     if (!p?.locator) return noPnr();
     const q=trainingQueue(Number(m[1]),Number(m[2]||0));
-    if (!q.items.some(i=>i.loc===p.locator)) q.items.push({loc:p.locator,record:cloneQueueData(p),placed:ddmmm(simNow())});
+    /* السكوت أسوأ من أي رسالة: الحجز الموجود على نفس الطابور بيقول كده */
+    if (q.items.some(i=>i.loc===p.locator))
+      return ok('PNR ON QUEUE', 'الحجز ده على الطابور ده بالفعل — مفيش حاجة اتضافت تاني. لو عايز تنقله لطابور تاني، امسحه من هنا الأول.');
+    q.items.push({loc:p.locator,record:cloneQueueData(p),placed:ddmmm(simNow())});
     if (!byLocator){
       Sim.pnr=keep ? p : new PNR();
       Sim.lastLocator=keep ? p.locator : null;
@@ -7487,6 +7493,8 @@ function ticketOf(P, onlyNum){
       })()] : P.names.filter(n => n.ptc !== 'INF').map(n => (n.last || '').toUpperCase() + '/' + (n.first || '').toUpperCase()),
     pax: rec ? rec.pax : 1, ptc: rec ? rec.ptc : 'ADT',
     fe: f.refundable ? 'REFUNDABLE' : 'NONREFUNDABLE',
+    /* الغرامة اللي على الـTST (ATC) لازم تبان على الورقة كمان، مش على FXE بس */
+    penalty: Math.max(0, Math.round(((t.exchTotal || 0) - (f.total || 0)) * 100) / 100),
     sac: String(num).replace(/\D/g, '').slice(-5)
   };
   const built = P.eticket;
@@ -7903,6 +7911,9 @@ function issueExchange(P, ending){
     reissues: (old.reissues || 0) + 1
   };
   nt.coupons.forEach(c => { c.basis = t.fare.basis; });
+  /* التذكرة الجديدة مطابقة لخط السفر الحالي، فعلامة إعادة الإصدار بتتشال */
+  nt.needsReissue = false;
+  P.reissueRequired = false;
   P.eticket = nt;
   P.ticketed = true;
   if (typeof ticketOf === 'function') ticketOf(P);
