@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 171 -->
+<!-- AMADEUS-SIM BUILD 172 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -3211,7 +3211,10 @@ class PNR {
     /* FP عنصر من عناصر الحجز، بيقف مع عناصر الأجرة قبل FA/FV. بعد الإصدار
        أماديوس بيطبعه جوه مجموعة FA/FB/FE/FM/FP/FV، فمابنكرروش. */
     const fareHasFP = this.fareLines.some(f => /^FP /.test(f.text || ''));
-    if (this.fop && !fareHasFP) out.push({ kind:'fp', ref:this.fop });
+    if ((this.fops || []).length && !fareHasFP){
+      /* كل شكل دفع اتسجل بيفضل عنصر لوحده */
+      this.fops.forEach(f => out.push({ kind:'fp', ref:f.text }));
+    } else if (this.fop && !fareHasFP) out.push({ kind:'fp', ref:this.fop });
     this.fareLines.forEach(f => out.push({ kind:'fare', ref:f }));
     (this.manualTickets || []).forEach(f => out.push({ kind:'fare', ref:f }));
     return out;
@@ -7612,6 +7615,15 @@ function cmdFP(entry){
   if (parts.length > 3) return bad('CHECK FORMAT',
     'أماديوس بيقبل 3 أشكال دفع كتير على التذكرة الواحدة.');
   const val = parts.join('+') + (pax ? '/' + pax : '');
+  /* كل FP عنصر مستقل: بنضيف بدل ما نستبدل، وبحد أقصى 3 لكل مسافر */
+  Sim.pnr.fops = Sim.pnr.fops || [];
+  const dup = Sim.pnr.fops.findIndex(x => String(x.text) === val);
+  if (dup < 0){
+    const mine = Sim.pnr.fops.filter(x => (x.pax || '') === (pax || ''));
+    if (mine.length >= 3)
+      return bad('CHECK FORMAT', 'أماديوس بيقبل 3 أشكال دفع كتير للمسافر الواحد. امسح واحد بـ XE الأول.');
+    Sim.pnr.fops.push({ text: val, pax: pax || '' });
+  }
   Sim.pnr.fop = val;
   Sim.pnr.fopLine = parts.join('+');
   ev('FP', { fop: val });
@@ -10725,6 +10737,17 @@ function cmdTTM(entry, P){
     P.emds.push({ n: P.emds.length + 1, num: num, tsm: t });
     /* الـEMD بيتسجل في النسخة المحفوظة زي التذكرة — من غيره IG/RT بيضيّعوه */
     if (typeof syncRecord === 'function') syncRecord(P);
+    /* وتقرير المبيعات لازم يشوف الـEMD: سطر EMDS بمبلغه */
+    try {
+      Sim.tjqLog = Sim.tjqLog || [];
+      const amt = Number((P.tsms[P.tsms.length - 1] || {}).amount || 0).toFixed(2);
+      const line = String(Math.floor(100000 + Math.random() * 899999)) + ' ' + String(num).slice(0, 3) + ' ' +
+        String(num).slice(4) + ' ' + amt + ' ' + (typeof AGENT_SIGN !== 'undefined' ? AGENT_SIGN : 'AGT') + ' ' +
+        (P.locator || '') + ' EMDS';
+      Sim.tjqLog.push(line);
+      P.tjq = P.tjq || [];
+      P.tjq.push(line);
+    } catch (e) { /* التقرير مايمنعش الإصدار */ }
     /* الـEMD عنصر في الحجز برقمه، عشان يتشاف ويتلغي بـ TRDC/L<n> */
     P.extraLines = P.extraLines || [];
     if (!P.extraLines.some(x => String(x.text || '').indexOf(num) >= 0))
