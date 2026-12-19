@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 157 -->
+<!-- AMADEUS-SIM BUILD 158 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6925,9 +6925,19 @@ function cmdTQT(entry){
   else {
     const legs = t.segments;
     const half = (f.base / Math.max(1, legs.length)).toFixed(2);
-    const cons = legs.length > 1
-      ? legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + half + ' ' + legs[1].al + ' ' + legs[1].dst + half
-      : legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + ' ' + f.base.toFixed(2);
+    /* نصيب كل سيجمنت من التسعير نفسه لو موجود — القسمة المتساوية آخر حل */
+    const shs = (f.legShares && f.legShares.length === legs.length) ? f.legShares : null;
+    const amt = i => (shs ? Number(shs[i] || 0) : Number(half)).toFixed(2);
+    let cons;
+    if (legs.length > 1){
+      cons = '';
+      legs.forEach((lg, i) => {
+        cons += (i === 0 ? lg.org + ' ' + lg.al + ' ' + lg.dst + ' ' + amt(i) + ' ' : lg.al + ' ' + lg.dst + amt(i) + ' ');
+      });
+      cons = cons.trim();
+    } else {
+      cons = legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + ' ' + f.base.toFixed(2);
+    }
     L.push(wrapLine(cons + 'NUC' + f.base.toFixed(2) + 'END ROE1.00', '      '));
   }
   /* عناصر التذكرة اللي على الحجز بتطلع تحت الـTST زي العرض الحقيقي */
@@ -8162,10 +8172,20 @@ function tktBlock(tk,recordLocator){
   }
   /* سطر /FC بيحمل المبالغ: نص الأجرة على كل كوبون والـNUC الإجمالي — مش أسماء الدرجات بس */
   if (tk.coupons.length){
+    /* الأنصبة من الـTST لكل سيجمنت — مش قسمة الإجمالي على عدد الكوبونات */
+    const PNR = (typeof P !== 'undefined' && P) ? P : ((typeof Sim !== 'undefined' && Sim.pnr) ? Sim.pnr : null);
+    const sharesFC = (PNR && PNR.tst && PNR.tst.fare && PNR.tst.fare.legShares &&
+      PNR.tst.fare.legShares.length === tk.coupons.length) ? PNR.tst.fare.legShares : null;
     const per = Math.round((tk.base / tk.coupons.length) * 100) / 100;
+    const amtOf = i => {
+      const c = tk.coupons[i];
+      if (c && c.amount != null) return Number(c.amount).toFixed(2);
+      if (sharesFC) return Number(sharesFC[i] || 0).toFixed(2);
+      return per.toFixed(2);
+    };
     let fc = '';
     tk.coupons.forEach((c, i) => {
-      fc += (i === 0 ? c.org + ' ' + c.al + ' ' + c.dst + ' ' + per.toFixed(2) + ' ' : c.al + ' ' + c.dst + per.toFixed(2) + ' ');
+      fc += (i === 0 ? c.org + ' ' + c.al + ' ' + c.dst + ' ' + amtOf(i) + ' ' : c.al + ' ' + c.dst + amtOf(i) + ' ');
     });
     L.push('/FC ' + fc.trim() + 'NUC' + Number(tk.base).toFixed(2) + 'END ROE1.00');
   } else {
@@ -8290,10 +8310,23 @@ function tstEditBlock(P){
   const total = t.exchTotal || 0;
   L.push('TOTAL   ' + cur + ' ' + total.toFixed(2).padStart(10));
   L.push('GRAND TOTAL ' + cur + ' ' + total.toFixed(2).padStart(10));
-  /* اتجاه واحد = مبلغ واحد في سطر البناء؛ ذهاب وعودة = نصين */
-  const fcLegs = (P.segments || []).filter(sg => !sg.arnk).length;
-  L.push('/FC ' + t.od.slice(0, 3) + ' ' + (P.segments[0] ? P.segments[0].al : '') + ' ' + t.od.slice(3) +
-    (fcLegs > 1 ? (t.fare.base / 2).toFixed(2) + 'NUC ' : '') + t.fare.base.toFixed(2) + 'END ROE1.00');
+  /* اتجاه واحد = مبلغ واحد في سطر البناء؛ ذهاب وعودة = نص لكل سيجمنت من الـTST */
+  const fcLegs = (P.segments || []).filter(sg => !sg.arnk);
+  const fcShares = (t.fare && t.fare.legShares) ? t.fare.legShares : null;
+  let fcTxt;
+  if (fcLegs.length > 1 && fcShares && fcShares.length === fcLegs.length){
+    fcTxt = '';
+    fcLegs.forEach((sg, i) => {
+      const amt = Number(fcShares[i] || 0).toFixed(2);
+      fcTxt += (i === 0 ? sg.org + ' ' + sg.al + ' ' + sg.dst + ' ' + amt + ' ' : sg.al + ' ' + sg.dst + amt + ' ');
+    });
+  } else if (fcLegs.length > 1){
+    fcTxt = t.od.slice(0, 3) + ' ' + (P.segments[0] ? P.segments[0].al : '') + ' ' + t.od.slice(3) +
+      (t.fare.base / 2).toFixed(2) + 'NUC ';
+  } else {
+    fcTxt = t.od.slice(0, 3) + ' ' + (P.segments[0] ? P.segments[0].al : '') + ' ' + t.od.slice(3);
+  }
+  L.push('/FC ' + fcTxt.trim() + 'NUC' + t.fare.base.toFixed(2) + 'END ROE1.00');
   L.push('FE /C1 FLT/CMB/CHG RESTRICTED CHECK FARE RULE');
   L.push('FP ' + (t.exchFop || ('O/' + ((tk && tk.fop) || 'CASH'))));
   L.push('FOR TAX/FEE DETAILS USE TWD/TAX');
@@ -8633,13 +8666,18 @@ function issueExchange(P, ending){
   const liveSegs = (oldCouponsAll.length === segsAllNow.length && liveIdxAll.every(i => segsAllNow[i]))
     ? liveIdxAll.map(i => segsAllNow[i])
     : segsAllNow.filter((sg, i) => !refundedCpns.has(i));
+  /* نصيب كل كوبون من الأجرة = نصيب سيجمنته في الـTST، مش قسمة متساوية */
+  const liveSegIdx = P.segments.filter(x => !x.arnk);
   const nt = {
     num: newNum, airline: old.airline,
     coupons: liveSegs.map((s, i) => {
       const dt = s.dt instanceof Date ? s.dt : (parseDDMMM(s.dt) || simNow());
+      const si = liveSegIdx.indexOf(s);
+      const sh = (si >= 0 && t.fare.legShares && t.fare.legShares[si] != null)
+        ? Math.round(Number(t.fare.legShares[si]) * 100) / 100 : null;
       return { n: i + 1, org: s.org, dst: s.dst, al: s.al, flt: s.flt, cls: s.cls,
                dt: ddmmm(dt), dep: s.dep || '0900', basis: t.fare.basis, bag: t.fare.bag,
-               status: 'O' };
+               amount: sh, status: 'O' };
     }),
     /* الأجرة بتشيل الغرامة اللي جوه المبلغ، فالاسترداد بيبدأ من قيمة المستند كاملة */
     base: liveBase,
