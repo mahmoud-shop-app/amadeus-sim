@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 149 -->
+<!-- AMADEUS-SIM BUILD 150 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7057,7 +7057,13 @@ function cmdTTP(entry){
     const amount = own.forPax === paxNum ? (own.amounts && own.amounts[0])
       : ((own.amounts && own.amounts[paxNum - 1] != null) ? own.amounts[paxNum - 1] : paxFareAmount(own.fare, n));
     P.ticketNumbers.push(tkt);
-    P.tickets.push({ pax: paxNum, num: tkt, amount, ptc, segs: chosen.slice() });
+    /* سطور المستند بتتحفظ وقت الإصدار: الأجرة والضرايب وعدد الكوبونات.
+       الاسترداد وTQT بيقروا من هنا — مش من الـTST اللي ممكن يتغيّر بعد كده. */
+    P.tickets.push({ pax: paxNum, num: tkt, amount, ptc, segs: chosen.slice(),
+      /* الأجرة = المبلغ اللي على الورقة ناقص ضرايبها — تفضل مطابقة للمبلغ المطبوع على أي مسار */
+      base: Math.round((Number(amount) - Number(own.fare.taxTotal || 0)) * 100) / 100,
+      taxTotal: Math.round(Number(own.fare.taxTotal) * 100) / 100,
+      coupons: chosen.length });
     P.issuedPax[paxNum] = tkt;
     faLines.push({ text: 'FA ' + (ptc === 'INF' ? 'INF' : 'PAX') + ' ' + tkt + '/ETMS/' + t.currency + amount.toFixed(2) + '/' +
       dateTok + '/' + OFFICE + '/71212' + '\n    ' + '960/S' + segTok + '/P' + paxNum });
@@ -8080,9 +8086,11 @@ function ticketOf(P, onlyNum){
                dt: ddmmm(dt), dep: s.dep || '0900', basis: f.basis, bag: f.bag, status: prev };
     }),
     /* أجرة المستند بنسبة نوع صاحبه: الطفل والرضيع على نسبة من نفس الـfare basis */
-    base: Math.round(f.base * (PTC_MUL[rec ? rec.ptc : 'ADT'] || 1) * 100) / 100,
+    /* المستند هو المرجع: أجرة التذكرة وضرايبها المخزنة وقت الإصدار، وإلا الـTST الحالي */
+    base: (rec && rec.base != null) ? rec.base : Math.round(f.base * (PTC_MUL[rec ? rec.ptc : 'ADT'] || 1) * 100) / 100,
     taxes: f.taxes.map(x => ({ code: x.code, amount: x.amount, letter: 'X' })),
-    taxTotal: f.taxTotal, total: perPax, currency: t.currency, basis: f.basis,
+    taxTotal: (rec && rec.taxTotal != null) ? rec.taxTotal : f.taxTotal,
+    total: perPax, currency: t.currency, basis: f.basis,
     issued: dmy(), office: OFFICE, fop: 'CASH', refundable: !!f.refundable,
     family: f.family, reissues: 0, adc: null,
     /* المستند بيعرض اسم صاحبه هو — مش أول اسم في الحجز */
@@ -8429,6 +8437,9 @@ function cmdTTK(entry, P){
       if (pen[1] === undefined && !amt)
         return bad('INVALID FORMAT', 'مفيش قاعدة أجرة أقرا منها الغرامة. اكتب المبلغ صريح: TTK/O PEN<amount>.');
       t.penalty = amt;
+      /* غرامة على ريكورد مُصدر = إعادة إصدار مطلوبة. من غير السطر ده، أول reissue بيقفل الباب
+         على أي راكب تاني على نفس الريكورد (TTP/P2 بيرد ALREADY TICKETED). */
+      if (P.ticketed) P.reissueRequired = true;
       /* الإجمالي على مستوى السجل: مجموع المسافرين + الغرامة مرة واحدة */
       const base = (t.total != null ? t.total : ((t.fare && t.fare.total) || 0));
       t.exchTotal = Math.round((base + amt) * 100) / 100;
@@ -8565,10 +8576,18 @@ function issueExchange(P, ending){
      وفي التنزيل كان الراكب بيدفع أكتر من قيمة رحلته.) */
   /* قيمة الـTST بتتاخد للمستند لما التسعير يكون بعد الإصدار AND يخص الراكب ده
      (تسعير بـ/P، أو ريكورد براكب واحد). ريكورد متعدد من غير /P لسه على أنصبة المستند. */
-  const useTstValue = !!(t && t.fare && t.afterIssue && (t.forPax != null || (P.names || []).length === 1));
-  const liveBase = useTstValue ? Math.round(Number(t.fare.base) * 100) / 100
+  /* تسعير حصل بعد الإصدار = المستند الجديد قيمته من الـTST، لكل راكب بنصيبه. */
+  const useTstValue = !!(t && t.fare && t.afterIssue);
+  /* نصيب الراكب ده من الـTST: من amounts لما الريكورد فيه أكتر من راكب، وإلا إجمالي الـTST */
+  const paxIdxT = (ownerRec0 && ownerRec0.pax ? ownerRec0.pax - 1 : 0);
+  const multiNames = (P.names || []).length > 1;
+  const tstPaxTax = Math.round(Number((t && t.fare && t.fare.taxTotal) || 0) * 100) / 100;
+  const tstPaxTotal = (multiNames && t && t.amounts && t.amounts.length >= 1)
+    ? Math.round(Number(t.amounts[Math.min(paxIdxT, t.amounts.length - 1)] || 0) * 100) / 100
+    : Math.round(Number((t && t.total) || 0) * 100) / 100;
+  const liveBase = useTstValue ? Math.round((tstPaxTotal - tstPaxTax) * 100) / 100
     : Math.round(liveIdxAll.reduce((a, i) => a + baseShAll[i], 0) * 100) / 100;
-  const liveTax = useTstValue ? Math.round(Number(t.fare.taxTotal) * 100) / 100
+  const liveTax = useTstValue ? tstPaxTax
     : Math.round(liveIdxAll.reduce((a, i) => a + taxShAll[i], 0) * 100) / 100;
   const fareTotal = (t.fare && t.fare.total) || 0;
   /* لو الغرامة اتخصمت خلاص على المستند ده (استرداد كوبون قبله)، التبادل ماياخدهاش تاني:
@@ -8588,7 +8607,12 @@ function issueExchange(P, ending){
   P.oldTicket.foLine = null;
 
   /* المستند الجديد بيمثل الكوبونات الحية بس: الكوبون المسترد مابقاش على المستند */
-  const liveSegs = (liveIdxAll.length && liveIdxAll.every(i => P.segments[i])) ? liveIdxAll.map(i => P.segments[i]) : P.segments;
+  /* الكوبونات = سيجمنتات الرحلة الحالية لما التسعير يغطيها كلها؛
+     قبل كده كان بياخد كوبونات المستند القديم فيطلع المستند الجديد بكوبون واحد. */
+  /* كوبون لكل سيجمنت في الرحلة الحالية؛ والكوبون المسترد بيتشال من المستند الجديد */
+  const segsAllNow = P.segments.filter(sg => !sg.arnk);
+  const liveSegs = (oldCouponsAll.length === segsAllNow.length && liveIdxAll.every(i => segsAllNow[i]))
+    ? liveIdxAll.map(i => segsAllNow[i]) : segsAllNow;
   const nt = {
     num: newNum, airline: old.airline,
     coupons: liveSegs.map((s, i) => {
@@ -8597,7 +8621,9 @@ function issueExchange(P, ending){
                dt: ddmmm(dt), dep: s.dep || '0900', basis: t.fare.basis, bag: t.fare.bag,
                status: 'O' };
     }),
-    base: liveBase, taxes: (t.exchTaxes || []).filter(x => x.letter === 'X'),
+    /* الأجرة بتشيل الغرامة اللي جوه المبلغ، فالاسترداد بيبدأ من قيمة المستند كاملة */
+    base: liveBase,
+    taxes: (t.exchTaxes || []).filter(x => x.letter === 'X'),
     taxTotal: liveTax,
     total: adc, currency: t.currency, basis: t.fare.basis, issued: dmy(), office: OFFICE,
     fop: 'O/' + old.fop, fopOld: old.fop, fareLetter: 'R', adc: adc === 0 ? 'NOADC' : null,
@@ -8628,9 +8654,16 @@ function issueExchange(P, ending){
     const ownRec = (P.tickets || []).find(x => normalizeTicketNumber(x.num) === normalizeTicketNumber(old.num));
     const paxNo = ownRec ? ownRec.pax : 1;
     P.tickets = (P.tickets || []).filter(x => normalizeTicketNumber(x.num) !== normalizeTicketNumber(old.num));
+    /* سطور المستند الجديد بتتحفظ معاه: الأجرة = الإجمالي ناقص الضرايب (فالغرامة جوه الأجرة)،
+       والاسترداد بيبدأ من قيمة المستند كاملة — مش من الـTST. */
     P.tickets.push({ pax: paxNo, num: newNum, amount: nt.total, ptc: ownRec ? ownRec.ptc : 'ADT',
+      base: Math.round((Number(nt.total) - Number(nt.taxTotal || 0)) * 100) / 100,
+      taxTotal: Math.round(Number(nt.taxTotal || 0) * 100) / 100,
+      coupons: (nt.coupons || []).length,
       segs: P.numbered().filter(el => el.kind === 'seg' && !el.ref.arnk).map(el => el.num) });
     if (!(P.ticketNumbers || []).some(n => normalizeTicketNumber(n) === normalizeTicketNumber(newNum))) P.ticketNumbers.push(newNum);
+    /* المستند الجديد بقى مصدر الحقيقة: نلغي الكاش عشان العرض والاسترداد يقرأوا سطوره المخزنة */
+    P.eticket = null;
     P.issuedPax = P.issuedPax || {};
     P.issuedPax[paxNo] = newNum;
   }
