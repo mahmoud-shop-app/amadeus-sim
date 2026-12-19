@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 161 -->
+<!-- AMADEUS-SIM BUILD 162 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -8928,6 +8928,8 @@ function issueExchange(P, ending){
           nt.issued + '/' + OFFICE + '/71212' + '\n    ' + '960/' + segRange },
       { text: 'FO ' + P.foLine }
     ]);
+    /* المستند الجديد لازم يتخزن في النسخة المحفوظة كمان — من غير كده RT بيرجّع الأصلي */
+    if (P.locator && Sim.saved[P.locator]) Sim.saved[P.locator] = clonePnr(P);
     return good(P.display(),
       'التذكرة الجديدة اتصدرت برقم ' + newNum + '. التذكرة القديمة بقت FO، وكوبوناتها E. ' +
       'سطور مستندات المسافرين التانيين فضلت زي ما هي. التحصيل الزيادة: ' + money(nt.currency, nt.total) + '.' +
@@ -8944,6 +8946,7 @@ function issueExchange(P, ending){
     { text: 'FO ' + P.foLine },
     { text: 'FV PAX ' + (P.segments[0] ? P.segments[0].al : old.airline) }
   ];
+  if (P.locator && Sim.saved[P.locator]) Sim.saved[P.locator] = clonePnr(P);
   return good(P.display(),
     'التذكرة الجديدة اتصدرت برقم ' + newNum + '. التذكرة القديمة بقت FO، وكوبوناتها كلها E. ' +
     'التحصيل الزيادة: ' + money(nt.currency, nt.total) + '. الإصدار هنا بنهاية ' + ending + ' حسب السوق/الإعداد.' +
