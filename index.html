@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 193 -->
+<!-- AMADEUS-SIM BUILD 194 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -10404,11 +10404,14 @@ function atcEntry(entry){
     /* «محتاج إعادة إصدار» = مستنده مش مطابق لخط السفر الحالي. الراكب اللي اتعمل له
        /P خلاص مستنده بقى مطابق، فـTTP العادي بيتخطاه — من غير كده بيديله تذكرة تالتة. */
     const curKey = segKeyOf(P.segments);
+    /* المصدر هو سجلات المستندات نفسها، مش issuedPax — الريكورد المسترجع ممكن
+       يرجع issuedPax ناقص، وساعتها الراكب يختفي من الإعادة ويفضل على تذكرة قديمة. */
     const stalePax = (P.names || []).map((_, i) => i + 1).filter(n => {
-      if (!(P.issuedPax && P.issuedPax[n])) return false;
-      if (typeof ticketIsVoided === 'function' && ticketIsVoided(P, P.issuedPax[n])) return false;
-      if (P.reissuedPax && P.reissuedPax[n]) return false;   /* اتعمل له خلاص في الدورة دي */
       const rec = (P.tickets || []).find(x => Number(x.pax) === n);
+      const num = rec ? rec.num : ((P.issuedPax || {})[n] || null);
+      if (!num) return false;
+      if (typeof ticketIsVoided === 'function' && ticketIsVoided(P, num)) return false;
+      if (P.reissuedPax && P.reissuedPax[n]) return false;   /* اتعمل له خلاص في الدورة دي */
       if (rec && rec.segKey != null) return rec.segKey !== curKey || !!P.reissueRequired;
       return true;
     });
@@ -10420,10 +10423,12 @@ function atcEntry(entry){
     }
     const needPax = pickPax ? [pickPax] : stalePax;
     const anyReissued = !!(P.reissuedPax && Object.keys(P.reissuedPax).length);
-    if (!needPax.length && anyReissued)
+    if (!needPax.length && anyReissued){
+      if (P.tst) P.tst.paxTarget = null;   /* الرفض مايسيبش تحديد عالق */
       return bad('INVALID - TICKET ALREADY ISSUED',
         'كل المسافرين على الحجز مستنداتهم مطابقة لخط السفر الحالي — مفيش حاجة تتبدّل. ' +
         'لو عدّلت الرحله تاني، سعّر بـ FXQ أو FXO وبعدها TTP.');
+    }
     if (needPax.length > 1){
       const done = [];
       let last = null;
