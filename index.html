@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 133 -->
+<!-- AMADEUS-SIM BUILD 134 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -8165,7 +8165,9 @@ function cmdTTK(entry, P){
       if (pen[1] === undefined && !amt)
         return bad('INVALID FORMAT', 'مفيش قاعدة أجرة أقرا منها الغرامة. اكتب المبلغ صريح: TTK/O PEN<amount>.');
       t.penalty = amt;
-      t.exchTotal = Math.round(((t.fare && t.fare.total) || 0) + amt) * 100 / 100;
+      /* الإجمالي على مستوى السجل: مجموع المسافرين + الغرامة مرة واحدة */
+      const base = (t.total != null ? t.total : ((t.fare && t.fare.total) || 0));
+      t.exchTotal = Math.round((base + amt) * 100) / 100;
       (t.exchTaxes || (t.exchTaxes = [])).push({ letter: 'X', code: 'OB', amount: amt });
       return ok(tstEditBlock(P),
         'الغرامة دخلت في الـTST: ' + money(t.currency, amt) + '. الإجمالي بقى ' + money(t.currency, t.exchTotal) +
@@ -8280,9 +8282,11 @@ function issueExchange(P, ending){
   /* لو الغرامة اتخصمت خلاص على المستند ده (استرداد كوبون قبله)، التبادل ماياخدهاش تاني:
      العميل مايدفعش غرامة الإلغاء مرتين على نفس المستند. */
   const penaltyAlready = !!(P.penaltyCharged && P.penaltyCharged[(typeof normalizeTicketNumber === 'function' ? normalizeTicketNumber(old.num) : String(old.num || ''))]);
+  /* الغرامة على المستند مرة واحدة. لو الـTST محدد غرامة، هي المرجع.
+     وإلا الفرق بين إجمالي السجل (كل المسافرين) وإجمالي الـTST — يعني الزيادة اللي على السجل. */
   const changeFee = penaltyAlready ? 0
     : (t.penalty != null ? Math.max(0, Math.round(Number(t.penalty) * 100) / 100)
-                         : Math.max(0, Math.round((adcRaw - fareTotal) * 100) / 100));
+                         : Math.max(0, Math.round((adcRaw - (t.total != null ? t.total : fareTotal)) * 100) / 100));
   const adc = Math.round((liveBase + liveTax + changeFee) * 100) / 100;
   P.oldTicket = Object.assign({}, old, {
     coupons: old.coupons.map(c => Object.assign({}, c, { status: (c && c.status === 'R') ? 'R' : 'E' })),
@@ -8517,14 +8521,19 @@ function cmdATCPrice(entry, P){
   }
 
   /* FXQ / FXO: TST + TSMs */
+  /* إجمالي السجل = مجموع المسافرين بأنواعهم (بالغ/طفل/رضيع)، مش أجرة مسافر واحد.
+     الغرامة بتتضاف مرة واحدة على السجل. */
+  const atcNames = (P.names.length ? P.names : [{ last:'TEST', first:'PAX', title:'MR', ptc:'ADT' }]);
+  const atcAmounts = atcNames.map(nm => (typeof paxFareAmount === 'function' ? paxFareAmount(n.fare, nm) : n.fare.total));
+  const atcTotal = Math.round(atcAmounts.reduce((a, v) => a + v, 0) * 100) / 100;
   P.tst = {
     number: 'TST' + String(2).padStart(5, '0'),
     created: ddmmm(simNow()), pricingEntry: code, lastTkt: lastTktDate(),
     od: P.segments[0].org + P.segments[P.segments.length - 1].dst,
-    fare: n.fare, pax: Math.max(1, P.paxCount()), total: n.fare.total, currency: n.fare.currency,
+    fare: n.fare, pax: Math.max(1, atcNames.length), total: atcTotal, amounts: atcAmounts, currency: n.fare.currency,
     segments: P.segments.slice(), mode: 'R', fareLetter: 'R', atc: true,
     exchTaxes: n.fare.taxes.map(x => ({ letter: 'X', code: x.code, amount: x.amount })),
-    exchTotal: n.fare.total + (n.penalty || 0),   /* أجرة التذكرة الجديدة + الغرامة مرة واحدة؛ التحصيل الزيادة مش بيتضاف تاني */
+    exchTotal: Math.round((atcTotal + (n.penalty || 0)) * 100) / 100,   /* إجمالي السجل + الغرامة مرة واحدة */
     addColl: n.addColl || 0,
     paxTarget: target || null
   };
