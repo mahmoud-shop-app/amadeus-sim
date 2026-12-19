@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 146 -->
+<!-- AMADEUS-SIM BUILD 147 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5164,6 +5164,7 @@ const COND = {
   /* اسم مجموعة قصير: مفيش نص بكده في جدول رسايل الهوست، فالنص المطبوع ده بتاعنا (ملاحظة تدريب). */
   'REFUND NOT PERMITTED - DOCUMENT EXCHANGED': [5078, 'المستند ده اتبدل بتذكرة جديدة، فقيمته بقت على التذكرة الجديدة. الاسترداد بيتعمل على المستند الساري بس. (النص المطبوع من المحاكي.)', 'REFUND NOT PERMITTED - DOCUMENT EXCHANGED'],
   'REFUND EXCEEDS DOCUMENT VALUE':    [5078, 'مجموع اللي رجع على المستند يعدّي المدفوع عليه — استرداد مزدوج. الفحص ده حماية في المحاكي. (النص المطبوع من المحاكي.)', 'REFUND EXCEEDS DOCUMENT VALUE'],
+  'ITINERARY CANCELLED':              [1941,  'الحجز اتلغى بالكامل واتشال من الشغل. الريكورد مش هيتفتح تاني بـ RT، وأي شغل عليه ضاع — لو مش ده المقصود، كان لازم تشيل السيجمنت بـ XE أو تعمل تعديل مش إلغاء.'],
   'INVALID PASSENGER TYPE CODE':      [4213,  'نوع المسافر مش من الأنواع اللي المحاكي بيسعّرها. المسموح: ADT (بالغ) · CHD (طفل) · INF (رضيع) · INS (رضيع بمقعد، بيتسعّر رضيع).'],
   'GROUP NAME TOO SHORT':             [1980,  'اسم المجموعة لازم 3 حروف على الأقل. الاسم اللي حرفين بيرفضه أماديوس. (النص المطبوع ده بتاع المحاكي — مفيش كود مطابق في جدول الهوست.)', 'GROUP NAME TOO SHORT'],
   'RESTRICTED/NEED GROUP NAME':       [3085,  'بيع المجموعة محتاج اسم مجموعة الأول: NG<عدد><اسم>.'],
@@ -7240,13 +7241,19 @@ function cmdXI(entry){
       'الحجز عليه تذكرة أو EMD، فإلغاء كل السيجمنتات بيسيب المستند معلّق من غير رحلة. ' +
       'الغي المستند الأول (void للتذكرة أو الـEMD في نفس يوم الإصدار، أو استرداد) وبعدها XI. ' +
       'لو اللي عايزه تغيير رحلة، ده إعادة إصدار (ATC) مش إلغاء سيجمنتات. (نص الرسالة ده مفيش له كود في جدول رسايل الهوست — ملاحظة تدريب.)');
+  /* XI بيلغي الحجز كله: الريكورد بيتشال من المخزن والشاشة بتفضى —
+     من غير كده التلميذ بيعمل إلغاء ويقعد بالريكورد الميت ومش قادر يشيله. */
+  const loc = Sim.pnr.locator || Sim.lastLocator;
   const n = Sim.pnr.segments.length;
-  Sim.pnr.segments = [];
-  Sim.pnr.tst = null;
-  ev('XI', { removed: n });
-  const leftover = (Sim.pnr.ssrs || []).length + (Sim.pnr.svcs || []).length;
-  return ok(Sim.pnr.display(), 'كل سيجمنتس السفر اتشالت من الحجز. باقي العناصر (الاسم، الاتصال، الملاحظات) زي ما هي — امسحها بـ XE لو مش محتاجها.' +
-    (leftover ? ' الخدمات (SSR/SVC) فضلت على الحجز من غير سيجمنت: ده اختيار المحاكي — في الحقيقة الخدمة مربوطة بسيجمنت، وسيبتها عشان تشوف حالة السجل لما السيجمنت يمشي.' : ''));
+  if (loc && Sim.saved && Sim.saved[loc]) delete Sim.saved[loc];
+  if (typeof persistRecords === 'function') persistRecords();
+  Sim.pnr = new PNR();
+  Sim.lastLocator = null;
+  Sim.pnrClosed = false;
+  ev('XI', { removed: n, locator: loc || null });
+  return ok(errText('ITINERARY CANCELLED'),
+    (loc ? 'الحجز ' + loc + ' ' : 'الحجز ') + 'اتلغى بالكامل واتشال من الشغل — مش هيتفتح تاني بـ RT' + (loc || '') +
+    '. اللي اتمسح: ' + n + ' سيجمنت وكل عناصر الحجز. لو محتاج ريكورد جديد، ابدأ من AN.');
 }
 
 /* ---------------- RM / RC ---------------- */
