@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 170 -->
+<!-- AMADEUS-SIM BUILD 171 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7051,16 +7051,20 @@ function cmdTTH(entry){
   const del = P.tstDeleted || [];
   const all = /^TTH\/ALL/i.test(entry);
   const selM = /^TTH\/(?:T(\d+))/i.exec(entry);
-  /* TTH/T<n>: الفهرس لازم يكون موجود — مش نعرض أي TST بصمت */
+  /* TTH/T<n>: بيدوّر في الـTSTs النشطة وفي سجل المحذوفات — والفهرس الغلط بيترفض */
+  const wantN = selM ? String(selM[1]).padStart(5, '0') : null;
+  const delPick = selM ? del.filter(d => String((d.tst && d.tst.number) || '').replace(/\D/g, '') === wantN) : [];
   if (selM){
-    const live = (P.tsts || (P.tst ? [P.tst] : [])).concat(del.map(d => d.tst));
-    const hit = live.find(t => t && String(t.number || '').replace(/\D/g, '') === String(selM[1]).padStart(5, '0'));
-    if (!hit) return bad('NO TST RECORD EXISTS',
-      'مفيش TST بالرقم ' + selM[1] + '. الموجود: ' + (live.map(t => t.number).join(' ') || 'مفيش') + '.');
+    const live = (P.tsts || (P.tst ? [P.tst] : []));
+    const liveHit = live.find(t => t && String(t.number || '').replace(/\D/g, '') === wantN);
+    if (!liveHit && !delPick.length){
+      const names = live.concat(del.map(d => d.tst)).map(t => t && t.number).filter(Boolean);
+      return bad('NO TST RECORD EXISTS',
+        'مفيش TST بالرقم ' + selM[1] + '. الموجود: ' + (names.join(' ') || 'مفيش') + '.');
+    }
   }
-  if (!all && selM && !P.tst){
-    const pick = del.filter(d => String((d.tst && d.tst.number) || '').replace(/\D/g, '') === String(selM[1]).padStart(5, '0'));
-    if (!pick.length) return bad('NO TST RECORD EXISTS', 'مفيش TST متمسوح بالرقم ده.');
+  if (!all && selM && delPick.length){
+    const pick = delPick;
     const hit = pick[0].tst;
     /* تفاصيل الـTST المتمسوح كاملة بنفس شكل TQT — مش سطر القائمة بس */
     const keep = P.tst;
