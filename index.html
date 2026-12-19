@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 110 -->
+<!-- AMADEUS-SIM BUILD 111 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5128,6 +5128,8 @@ const COND = {
   /* كرسي لرضيع: الكتالوج مفيهوش نص أوضح للكرسي والرضيع، فالنص المطبوع 506 زي ما هو
      والشرح هنا بس بيقول السبب. */
   'INFANT CANNOT BE SEATED':          [506,   'الرضيع مابياخدش كرسي، فمينفعش تحدد له كرسي برقمه. اختار البالغين والأطفال بس: ST/16A أو ST/16A/P1.'],
+  /* إلغاء خدمة اتصدر لها EMD: الكتالوج مفيهوش نص خاص بالحالة دي، فالنص 506 والشرح بيقول الخطوة. */
+  'SERVICE HAS AN ISSUED EMD':        [506,   'الخدمة دي اتصدر لها EMD، فمينفعش تتلغي وهي على السجل. الغي الـEMD الأول (TRDC/L<رقم سطر الـEMD>) وبعدها XE.'],
   'INVALID LINE NUMBER':              [2722,  'رقم السطر اللي كتبته مش موجود في الشاشة الحالية.'],
   'CHECK LINE NUMBER':               [42,    'رقم العنصر مش موجود في الحجز.'],
   'NO PNR FOUND FOR ':                [4199,  'مفيش حجز بالريسورد لوكيتر ده.'],
@@ -6683,6 +6685,19 @@ function cmdXE(entry){
   if (kind === 'name' && Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'الاسم مينفعش يتلغي بعد إصدار التذكرة. (الرسالة دي غير مؤكدة من التوثيق — اتأكد من HE XE في الشاشة الحقيقية.)');
   if (kind === 'fare') return bad('INVALID - TICKET RECORD', 'عنصر التذكرة (FA) مينفعش يتلغي بعد الإصدار. لو محتاج تلغي التذكرة نفسها ده مسار refund/reissue مش موجود في النسخة دي.');
 
+  /* إلغاء SSR: لو ليه TSM لسه مااتصدرش، الـTSM بيمشي معاه — مفيش EMD على خدمة مش موجودة.
+     ولو الخدمة اتصدر لها EMD، الإلغاء بيقف لحد ما الـEMD يتلغي بـ TRDC. */
+  if (kind === 'ssr'){
+    const linked = targets.map(t => t.ref).filter(Boolean).map(el => (Sim.pnr.tsms || []).find(x => el.sid != null && x.ssrSid === el.sid)).filter(Boolean);
+    const issuedTsm = linked.find(x => x.emd);
+    if (issuedTsm) return bad('SERVICE HAS AN ISSUED EMD');
+    if (linked.length){
+      const gone = new Set(linked.map(x => x.n));
+      Sim.pnr.tsms = (Sim.pnr.tsms || []).filter(x => !gone.has(x.n));
+      Sim.pnr.tsms.forEach((x, i) => { x.n = i + 1; });
+      Sim.pnr.tsmDroppedWithSsr = true;
+    }
+  }
   targets.slice().sort((a,b) => b.num - a.num).forEach(t => {
     Sim.pnr.logChange('XS', String((t.ref && (t.ref.text || (t.ref.last ? t.ref.last + '/' + t.ref.first : t.ref.org + t.ref.dst))) || ''));
     if (kind === 'seg') Sim.pnr.segments.splice(Sim.pnr.segments.indexOf(t.ref), 1);
@@ -6699,9 +6714,12 @@ function cmdXE(entry){
     Sim.pnr.reissueRequired = true;
     if (Sim.pnr.eticket) Sim.pnr.eticket.needsReissue = true;
   }
+  const droppedTsm = !!Sim.pnr.tsmDroppedWithSsr;
+  Sim.pnr.tsmDroppedWithSsr = false;
   ev('XE', { kind, nums });
   return ok(Sim.pnr.display(),
     'العنصر اتلغى من الحجز، بس في أماديوس بيتنقل لتاريخ الحجز (History) — يعني ممكن تتعرف مين لغاه وامتى. لو لغيت سيجمنت والسعر كان متسعّر، الـ TST بيتشال ومحتاج FXP من جديد.' +
+    (droppedTsm ? ' والـTSM اللي كان متعلق بالخدمة دي اتشال معاها، فمفيش EMD يتصدر على خدمة مش موجودة.' : '') +
     (Sim.pnr.ticketed ? ' والتذكرة الصادرة بقت مش مطابقة لخط السفر، فمحتاجة إعادة إصدار.' : ''));
 }
 
@@ -8129,6 +8147,14 @@ function seatFeeIn(cur){
 }
 function chargeableSeatSsrs(P){ return (P.ssrs || []).filter(el => el.chargeable); }
 
+/* كل SSR ليه رقم ثابت على الحجز: الـTSM بيتعلق بالـSSR نفسه مش بكود الخدمة،
+   عشان شنطة تانية لنفس الراكب تتسعّر لوحدها. */
+function ssrSid(P, el){
+  if (!el) return null;
+  if (!el.sid){ P.ssrSeq = (P.ssrSeq || 0) + 1; el.sid = P.ssrSeq; }
+  return el.sid;
+}
+
 /* خدمة من الكتالوج اتضافت كـSSR: بنقرا الكود والمسافر والسيجمنت من نص الـSSR نفسه */
 function ssrServiceInfo(el){
   const text = String((el && el.text) || '');
@@ -8160,10 +8186,13 @@ function cmdFXG(entry, P){
   /* 2) خدمة من كتالوج الخدمات بسعر معلن: XBAG وأمثالها */
   const segList = P.numbered().filter(e => e.kind === 'seg');
   const firstSegNum = segList.length ? segList[0].num : 1;
-  const svcEvery = (P.ssrs || []).map(ssrServiceInfo).filter(Boolean).map(x => Object.assign({}, x, {
-    segNum: x.seg || firstSegNum
-  }));
-  const svcs = svcEvery.filter(x => !hasTsm(x.code, x.pax, x.segNum));
+  const svcEvery = (P.ssrs || []).map(el => {
+    const info = ssrServiceInfo(el);
+    if (!info) return null;
+    return Object.assign({}, info, { sid: ssrSid(P, el), segNum: info.seg || firstSegNum });
+  }).filter(Boolean);
+  /* المنع على نفس الـSSR (بالرقم بتاعه) مش على كود الخدمة */
+  const svcs = svcEvery.filter(x => !(P.tsms || []).some(t => t.ssrSid === x.sid));
 
   /* مفيش خدمة تتسعّر: الرد لازم يقول كده، مش يسكت. النص ده مفيش له كود في جدول رسايل الهوست
      عندنا، فبيتطبع زي ما هو ومكتوب في الشرح إنه ملاحظة تدريب. */
@@ -8196,7 +8225,8 @@ function cmdFXG(entry, P){
     P.tsms.push({ n: P.tsms.length + 1, type: 'P', code: '0B5', al: seg ? seg.al : '',
       cur, amount, rfic: '0B5', rfisc: '0B5', rficGroup: 'A', desc: 'CHARGEABLE SEAT', weight: 0, rate: 0,
       issued: false, seg: segEl ? segEl.num : 1, org: seg ? seg.org : '', dst: seg ? seg.dst : '',
-      pax, seat: ps.seat || '', seatKey: String(ps.seat || '') + '#' + String(ps.segNum || '') + '#' + String(ps.person || 1) });
+      pax, seat: ps.seat || '', ssrSid: ssrSid(P, el),
+      seatKey: String(ps.seat || '') + '#' + String(ps.segNum || '') + '#' + String(ps.person || 1) });
   });
 
   svcs.forEach(x => {
@@ -8209,7 +8239,7 @@ function cmdFXG(entry, P){
     P.tsms.push({ n: P.tsms.length + 1, type: 'P', code: x.code, al: seg ? seg.al : '',
       cur, amount, rfic: x.svc.rfic, desc: x.svc.desc, weight: 10, rate: Math.round(amount / 10),
       issued: false, seg: segEl ? segEl.num : 1, org: seg ? seg.org : '', dst: seg ? seg.dst : '',
-      pax: x.pax, fromCatalogue: true });
+      pax: x.pax, ssrSid: x.sid, fromCatalogue: true });
   });
 
   const L = ['PASSENGER          PTC  OC   SRV NP  PR  FLGT   DATE  FARE    TAX    TOTAL'];
@@ -9137,12 +9167,14 @@ function cmdFWK(entry, P){
   if (!item) return bad('INVALID SERVICE LINE', 'رقم السطر مش موجود. اكتب FXK الأول وشوف الأسطر.');
   const seg = P.segments[item.seg - 1];
   const text = 'SSR ' + item.code + ' ' + seg.al + ' HK1 ' + (item.code === 'XBAG' ? 'PDBG-10KGS-60X80X50' : item.desc.replace(/ /g, '-')) + '/S' + item.seg;
-  P.ssrs.push({ text: text });
+  const el = { text: text };
+  P.ssrs.push(el);
+  const sid = (typeof ssrSid === 'function') ? ssrSid(P, el) : null;
   P.tsms = P.tsms || [];
   const tsm = {
     n: P.tsms.length + 1, type: 'P', code: item.code, al: seg.al, cur: item.cur,
     amount: item.amount, rfic: item.rfic, desc: item.desc, weight: 10, rate: Math.round(item.amount / 10),
-    issued: false, seg: item.seg, org: seg.org, dst: seg.dst
+    issued: false, seg: item.seg, org: seg.org, dst: seg.dst, ssrSid: sid
   };
   P.tsms.push(tsm);
   bagLastTsm = tsm;
@@ -9235,8 +9267,17 @@ function cmdTTM(entry, P){
   const selL = /(?:^|\/)L([\d,\-]+)/.exec(entry);
   const wanted = selM ? tsmSelect(selM[1]) : (selL ? tsmSelect(selL[1]) : null);
   const paxWanted = selP ? tsmSelect(selP[1]) : null;
+  /* الخدمة اللي الـSSR بتاعها اتلغى مالهاش EMD */
+  const serviceLive = t => {
+    if (t.ssrSid != null) return (P.ssrs || []).some(el => el.sid === t.ssrSid);
+    if (t.seatKey) return (P.ssrs || []).some(el => el.practiceSeat &&
+      (String(el.practiceSeat.seat || '') + '#' + String(el.practiceSeat.segNum || '') + '#' + String(el.practiceSeat.person || 1)) === t.seatKey);
+    return true;
+  };
+  let skipped = 0;
   P.tsms.forEach(t => {
     if (t.issued) return;
+    if (!serviceLive(t)){ skipped++; return; }
     if (wanted && wanted.indexOf(t.n) < 0) return;
     if (paxWanted && paxWanted.indexOf(Number(t.pax || 1)) < 0) return;
     const num = (seg.al === 'MS' ? '077' : (TKT_PREFIX[seg.al] || '077')) + '-' + String(Math.floor(1000000000 + Math.random() * 8999999999)).slice(0, 10);
