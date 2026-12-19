@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 169 -->
+<!-- AMADEUS-SIM BUILD 170 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -9015,6 +9015,8 @@ function issueExchange(P, ending){
   }
   /* سطور FO القديمة بتفضل (سلسلة التبادل)، والجديد بيتضاف بعدها */
   const oldFoLines = others.filter(l => /^FO /.test(String(l.text || '')));
+  /* سطور FA للمستندات القديمة بتفضل معروضة — الريكورد بيعرض كل مستنداته */
+  const oldFaLines = others.filter(l => /^FA /.test(String(l.text || '')));
   P.fareLines = [
     /* نفس شكل الإصدار العادي: المكتب ورقم الوكيل، ومش placeholder */
     { text: (ownerPtc === 'INF' ? 'FA INF ' : 'FA PAX ') + newNum + '/ET' + (P.segments[0] ? P.segments[0].al : old.airline) + '/' + nt.currency + nt.total.toFixed(2) + '/' +
@@ -9023,6 +9025,7 @@ function issueExchange(P, ending){
     { text: 'FE PAX ' + (nt.refundable ? 'REFUNDABLE' : 'NONREF') + ' RESTRICTIONS APPLY' },
     { text: 'FM PAX ' + (P.fmLine || '*C*0.00') },
     { text: 'FP PAX ' + fopUsed + '/' + segRange },
+    ...oldFaLines,
     ...oldFoLines,
     { text: 'FO ' + P.foLine },
     { text: 'FV PAX ' + (P.segments[0] ? P.segments[0].al : old.airline) }
