@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 182 -->
+<!-- AMADEUS-SIM BUILD 183 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5860,11 +5860,13 @@ function cmdNM(entry){
     const dobTok = bits[bits.length - 1] || '';
     /* (INF/DOB) لوحده مقبول: الرضيع بياخد اسم البالغ، والتاريخ بيفضل على سطر الاسم */
     if (!/^\d{2}[A-Z]{3}\d{2}$/.test(dobTok)) return bad('INFANT NAME FORMAT');
+    /* (INF/DOB) لوحده: الاسم اللي في الإدخال نفسه هو الرضيع — مش بالغ + رضيع.
+       (INF/LAST/FIRST/DOB): الاسم بالغ والرضيع بيتضاف كاسم تاني. */
     inf = bits.length >= 3
       ? { last: bits[0], first: bits.slice(1, -1).join(' '), dob: dobTok }
       : bits.length === 2
         ? { last: null, first: bits[0], dob: dobTok }
-        : { last: null, first: null, dob: dobTok };
+        : { self: true, dob: dobTok };
     body = body.replace(im[0], '').trim();
   }
 
@@ -5909,6 +5911,12 @@ function cmdNM(entry){
     const first = bits.slice(0, Math.max(1, bits.length - 1)).join(' ');
     records.push({ last, first, title, ptc, dob, per });
   }
+  /* الرضيع اللي في نفس الإدخال: الاسم بياخد PTC الرضيع بدل ما يتضاف اسم زيادة */
+  if (inf && inf.self && records.length){
+    const own = records[records.length - 1];
+    own.ptc = 'INF';
+    own.dob = inf.dob;
+  }
   const totalCount = records.reduce((a, r) => a + r.per, 0);
   if (totalCount < count) return bad('INVALID FORMAT', 'NM count does not match the number of names.');
 
@@ -5926,7 +5934,7 @@ function cmdNM(entry){
     }
   });
   const last = records[records.length - 1].last, first = records[records.length - 1].first, title = records[records.length - 1].title;
-  if (inf){
+  if (inf && !inf.self){
     const infLast = inf.last || last;
     /* (INF/DOB) من غير اسم رضيع: الاسم بياخد اسم البالغ — الاسم على الريكورد لازم يبقى كامل */
     const infFirst = inf.first || first;
