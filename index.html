@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 178 -->
+<!-- AMADEUS-SIM BUILD 179 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6369,7 +6369,13 @@ function cmdHE(entry){
     const codes = ENTRIES.map(e => e.code).filter(c => (seen[c] ? false : (seen[c] = 1)));
     return ok('HE\n' + wrap80(codes.join('  '), '') + '\n\nHE <entry> for one entry, e.g. HE SS');
   }
-  const e = ENTRY_BY_CODE[code] || ENTRIES.find(x => x.handler === code);
+  let e = ENTRY_BY_CODE[code] || ENTRIES.find(x => x.handler === code);
+  if (!e){
+    /* كارت واحد بيغطي أشكال الإدخال: HE TKOK / TKTL / TKXL بيفتحوا كارت TK */
+    const bases = ENTRIES.filter(x => x.code && code.indexOf(x.code) === 0 && x.code.length >= 2)
+      .sort((a, b) => b.code.length - a.code.length);
+    if (bases.length) e = bases[0];
+  }
   if (!e) return bad('NO HELP FOR THIS ENTRY', '');
   const status = e.status === 'v' ? 'VERIFIED' : e.status === 'p' ? 'FORMAT VERIFIED' : 'NOT VERIFIED';
   const w = (txt, ind) => wrap80(String(txt || ''), ind);
@@ -9175,8 +9181,13 @@ function fxeBlock(P, n, stored){
   const tk = n.tk, cur = n.cur;
   const L = [];
   L.push('01 ' + docOwnerLabel(P, tk));
-  /* السطر ده معناه: مفيش فرق ولا غرامة — لو فيه أي رقم يتحصّل أو يترد، مكانه مش هنا */
-  if (!n.balance && !n.taxBalance && !n.penalty && !n.grand)
+  /* مفيش تغيير في الرحلة ولا فرق أجرة: الرد الموثّق سطر واحد ومن غير أي تحصيل.
+     FXE أداة استعلام عن فرق الأجرة — الغرامة مكانها التعريفة (FQN/FWR) وTTK/O، مش هنا. */
+  /* الحالة دي تخص العرض الاستعلامي (FXE/FXF). FXQ/FXO بيخزّنوا TST فعلي، فبيسيبوا الأرقام */
+  const unchanged = stored ? false : (typeof itineraryChangedSinceTicket === 'function')
+    ? (!itineraryChangedSinceTicket(P, tk) && !n.diff)
+    : (!n.balance && !n.taxBalance && !n.penalty && !n.grand);
+  if (unchanged || (!n.balance && !n.taxBalance && !n.penalty && !n.grand))
     L.push('NO REBOOKING REQUIRED FOR LOWEST AVAILABLE FARE');
   L.push('LAST TKT DTE ' + lastTktDate() + ' -');
   L.push('FARE FAMILIES:    (ENTER FQFn FOR DETAILS, FXY FOR UPSELL)');
@@ -9201,9 +9212,11 @@ function fxeBlock(P, n, stored){
   L.push(' TAX BALANCE                                ' + cur + '  ' + String(n.taxBalance).padStart(12));
   L.push('');
   L.push(' TICKET DIFFERENCE                          ' + cur + '  ' + String(n.diff).padStart(12));
-  L.push(' PENALTY                                    ' + cur + '  ' + String(n.penalty).padStart(12));
-  L.push(' GRAND TOTAL                                ' + cur + '  ' + String(n.grand).padStart(12));
-  L.push(' TOTAL ADD COLL                             ' + cur + '  ' + String(n.addColl).padStart(12));
+  if (!unchanged){
+    L.push(' PENALTY                                    ' + cur + '  ' + String(n.penalty).padStart(12));
+    L.push(' GRAND TOTAL                                ' + cur + '  ' + String(n.grand).padStart(12));
+    L.push(' TOTAL ADD COLL                             ' + cur + '  ' + String(n.addColl).padStart(12));
+  }
   L.push(' RESIDUAL VALUE      ' + cur + '  ' + String(n.residual).padStart(12));
   L.push('FARE FAMILIES:    (FOR MORE DETAILS: FQF/ATCn)');
   L.push('FARE FAMILY:FC1:' + P.segments.length + ':' + n.fare.familyName);
