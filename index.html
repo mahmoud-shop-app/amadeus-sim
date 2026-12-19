@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 153 -->
+<!-- AMADEUS-SIM BUILD 154 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5391,6 +5391,8 @@ function reissueWarning(P){
   const live = (p.tickets || []).filter(x => !(typeof ticketIsVoided === 'function' && ticketIsVoided(p, x.num))).length;
   if (!live) return '';
   p.reissueRequired = true;
+  /* خط سفر اتغيّر: الركاب اللي اتعملهم إعادة إصدار قبل التغيير لازم يتعادوا من جديد */
+  p.reissuedPax = {};
   return 'WARNING - TICKET MUST BE REISSUED\n';
 }
 
@@ -8443,9 +8445,6 @@ function cmdTTK(entry, P){
       if (pen[1] === undefined && !amt)
         return bad('INVALID FORMAT', 'مفيش قاعدة أجرة أقرا منها الغرامة. اكتب المبلغ صريح: TTK/O PEN<amount>.');
       t.penalty = amt;
-      /* غرامة على ريكورد مُصدر = إعادة إصدار مطلوبة. من غير السطر ده، أول reissue بيقفل الباب
-         على أي راكب تاني على نفس الريكورد (TTP/P2 بيرد ALREADY TICKETED). */
-      if (P.ticketed) P.reissueRequired = true;
       /* الإجمالي على مستوى السجل: مجموع المسافرين + الغرامة مرة واحدة */
       const base = (t.total != null ? t.total : ((t.fare && t.fare.total) || 0));
       t.exchTotal = Math.round((base + amt) * 100) / 100;
@@ -8652,9 +8651,13 @@ function issueExchange(P, ending){
     reissues: (old.reissues || 0) + 1
   };
   nt.coupons.forEach(c => { c.basis = t.fare.basis; });
-  /* التذكرة الجديدة مطابقة لخط السفر الحالي، فعلامة إعادة الإصدار بتتشال */
+  /* التذكرة الجديدة مطابقة لخط السفر الحالي. علامة «محتاج إعادة إصدار» بتتشال بس لما
+     كل الركاب اللي عليهم مستندات يبقوا اتعملهم إعادة إصدار — وإلا التانيين يقفل عليهم الباب. */
   nt.needsReissue = false;
-  P.reissueRequired = false;
+  P.reissuedPax = P.reissuedPax || {};
+  P.reissuedPax[(ownerRec0 && ownerRec0.pax) || 1] = true;
+  const paxWithDocs = Object.keys(P.issuedPax || {}).map(Number).filter(n => n > 0);
+  if (!paxWithDocs.length || paxWithDocs.every(n => P.reissuedPax[n])) P.reissueRequired = false;
   /* المستند الجديد بياخد حاله كوبوناته في docStatus، عشان العرض والاسترداد يقرّوا نفس الحالة */
   setDocCoupons(P, newNum, nt.coupons.map(c => c.status || 'O'));
   if (changeFee){
