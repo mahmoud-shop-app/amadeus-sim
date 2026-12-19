@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 145 -->
+<!-- AMADEUS-SIM BUILD 146 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6069,6 +6069,8 @@ function endTransaction(entry, redisplay){
   Sim.pnr.locator = Sim.pnr.locator || makeLocator();
   const loc = Sim.pnr.locator;
   Sim.pnr.history.push({entry, at:simNow(), receivedFrom:Sim.pnr.receivedFrom, original, changes});
+  /* كل التغييرات اتسجلت في التاريخ: مفيش تغييرات معلقة بعد ER، فتحذير «مش محفوظة» مايطلعش غلط */
+  Sim.pnr.changes = [];
   Sim.saved[loc] = clonePnr(Sim.pnr);
   if (typeof persistRecords === 'function') persistRecords();
   /* جوه دورة الطابور: العنصر المفتوح بياخد نسخة الحفظ، وإلا التعديل يضيع عند الانتقال */
@@ -6651,7 +6653,9 @@ function pricePnr(entry, withTst){
     od: s.org + (pricedSegs.filter(sg => !sg.arnk).slice(-1)[0] || s).dst,
     fare: tstFare, pax, total, currency: cur, segments: pricedSegs.filter(sg => !sg.arnk), segPositions: selPos,
     ptcs: ptcGroups.map(g => g.ptc), amounts, ptc: ptcOne, construction: itf.construction,
-    forPax: paxWant
+    forPax: paxWant,
+    /* الراكب اللي الـTST بيتكلم عنه: إعادة الإصدار بتاخد مستنده هو، مش آخر تذكرة على الريكورد */
+    paxTarget: paxWant || null
   };
   if (withTst){
     /* كل تسعير بيعمل TST برقمه: الريكورد بياخد أكتر من TST (واحد لكل مسافر لو سعّرت بـ/P).
@@ -9735,6 +9739,9 @@ function atcEntry(entry){
     const withEmd = /\/TTM/.test(entry) || /\/RT/.test(entry);
     let ending = withEmd ? 'TTP/TTM' : 'TTP';
     if (!withEmd && ATC_SET.market === 'US' && /\/EXCH/.test(entry)) ending = 'TTP/EXCH';
+    /* TTP/P<n> في إعادة الإصدار: المستند بيتاخد لصاحب الرقم، مش لآخر تذكرة */
+    const paxPick = /\/P(\d+)/.exec(entry);
+    if (paxPick && P.tst) P.tst.paxTarget = Number(paxPick[1]);
     const res = issueExchange(P, ending);
     if (res.cls === 'err') return res;
     if (withEmd){
