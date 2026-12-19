@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 99 -->
+<!-- AMADEUS-SIM BUILD 100 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -3030,8 +3030,9 @@ class PNR {
   }
 
   isEmpty(){
+    /* حجز المجموعة موجود بمجرد اسم المجموعة — حتى من غير أسماء أو سيجمنتات (0. NAME NM: 0) */
     return !this.names.length && !this.segments.length && !this.contacts.length &&
-           !this.ticketing && !this.remarks.length;
+           !this.ticketing && !this.remarks.length && !this.groupName;
   }
 
   paxCount(){ return this.names.filter(n => n.ptc !== 'INF').length || 0; }
@@ -5800,7 +5801,9 @@ function cmdRT(entry){
     return ok(out, 'Use RT followed by the line number to open a result. RT0 returns to this list.');
   }
   if (entry === 'RT'){
-    if (!Sim.pnr || (!Sim.pnr.names.length && !Sim.pnr.segments.length)) return bad('NO PNR IN AAA', 'مفيش حجز مفتوح في الشاشة. لو الحجز محفوظ، اكتب RT والريسورد لوكيتر بتاعه (6 حروف).');
+    /* حجز المجموعة بيتعرض بأسم المجموعة حتى قبل أي اسم أو سيجمنت (0. NAME NM: 0) */
+    if (!Sim.pnr || (!Sim.pnr.names.length && !Sim.pnr.segments.length && !Sim.pnr.groupName))
+      return bad('NO PNR IN AAA', 'مفيش حجز مفتوح في الشاشة. لو الحجز محفوظ، اكتب RT والريسورد لوكيتر بتاعه (6 حروف).');
     return ok(Sim.pnr.display(), 'إعادة عرض الحجز المفتوح.');
   }
   return bad('INVALID FORMAT', 'صيغة الاسترجاع: RT + الريسورد لوكيتر (6 حروف)، أو RT/ + اللقب.');
