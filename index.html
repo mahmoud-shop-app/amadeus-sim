@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 172 -->
+<!-- AMADEUS-SIM BUILD 173 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5229,6 +5229,7 @@ const COND = {
   'NO CURRENT FARE IN SYSTEM':        [7000,  'مفيش سعر حالي محفوظ للعنصر ده.'],
   'NO TST':                           [2090,  'مفيش TST على الحجز.'],
   'NO TST RECORD EXISTS':             [2090,  'مفيش ريكورد TST بالرقم ده.'],
+  'INVALID TST NUMBER':               [2075,  'رقم الـTST غلط.'] ,
   'NO TSM':                           [10747, 'مفيش TSM على الحجز. اعمله بـ TQM.'],
   'NO TICKET RECORD':                 [2076,  'مفيش سجل تذكرة للعنصر ده.'],
   'NO TICKET ON FILE':                [2076,  'مفيش رقم تذكرة على الحجز. أصدر الأول (TTP).'],
@@ -5851,10 +5852,13 @@ function cmdNM(entry){
   if (im){
     const bits = im[1].split('/').map(x => x.trim()).filter(Boolean);
     const dobTok = bits[bits.length - 1] || '';
-    if (bits.length < 2 || !/^\d{2}[A-Z]{3}\d{2}$/.test(dobTok)) return bad('INFANT NAME FORMAT');
+    /* (INF/DOB) لوحده مقبول: الرضيع بياخد اسم البالغ، والتاريخ بيفضل على سطر الاسم */
+    if (!/^\d{2}[A-Z]{3}\d{2}$/.test(dobTok)) return bad('INFANT NAME FORMAT');
     inf = bits.length >= 3
       ? { last: bits[0], first: bits.slice(1, -1).join(' '), dob: dobTok }
-      : { last: null, first: bits[0], dob: dobTok };
+      : bits.length === 2
+        ? { last: null, first: bits[0], dob: dobTok }
+        : { last: null, first: null, dob: dobTok };
     body = body.replace(im[0], '').trim();
   }
 
@@ -5918,8 +5922,10 @@ function cmdNM(entry){
   const last = records[records.length - 1].last, first = records[records.length - 1].first, title = records[records.length - 1].title;
   if (inf){
     const infLast = inf.last || last;
-    Sim.pnr.names.push({ last: infLast, first: inf.first, title: '', ptc:'INF', dob: inf.dob, inf: null });
-    Sim.pnr.logChange('ON', infLast + '/' + inf.first + ' (INF)');
+    /* (INF/DOB) من غير اسم رضيع: الاسم بياخد اسم البالغ — الاسم على الريكورد لازم يبقى كامل */
+    const infFirst = inf.first || first;
+    Sim.pnr.names.push({ last: infLast, first: infFirst, title: '', ptc:'INF', dob: inf.dob, inf: null });
+    Sim.pnr.logChange('ON', infLast + '/' + infFirst + ' (INF)');
   }
   /* عدّاد المجموعة: كل اسم مسجل بيقلّل الباقي وبيزوّد عدّاد الأسماء */
   if (Sim.pnr.group){
@@ -7056,6 +7062,11 @@ function cmdTTH(entry){
   const selM = /^TTH\/(?:T(\d+))/i.exec(entry);
   /* TTH/T<n>: بيدوّر في الـTSTs النشطة وفي سجل المحذوفات — والفهرس الغلط بيترفض */
   const wantN = selM ? String(selM[1]).padStart(5, '0') : null;
+  /* TTH/T-1 أو TTH/T0: فهرس مش رقم موجب — يترفض قبل ما يعرض أي TST */
+  if (/^TTH\/T/i.test(entry) && !selM)
+    return bad('INVALID TST NUMBER', 'رقم الـTST لازم يكون رقم موجب: TTH/T1 أو TTH/ALL.');
+  if (selM && Number(selM[1]) < 1)
+    return bad('INVALID TST NUMBER', 'مفيش TST رقم ' + selM[1] + '. الترقيم يبدأ من T1.');
   const delPick = selM ? del.filter(d => String((d.tst && d.tst.number) || '').replace(/\D/g, '') === wantN) : [];
   if (selM){
     const live = (P.tsts || (P.tst ? [P.tst] : []));
@@ -7108,6 +7119,11 @@ function cmdTQT(entry){
   if (!Sim.pnr) return noPnr();
   /* TQT/T<n>: لو الرقم مش موجود على الريكورد بنرفض — مش بنعرض أي TST تاني بصمت */
   const wantT = /^TQT\/T(\d+)/i.exec(String(entry || ''));
+  /* TQT/T-1: فهرس مش رقم موجب */
+  if (/^TQT\/T/i.test(String(entry || '')) && !wantT)
+    return bad('INVALID TST NUMBER', 'رقم الـTST لازم يكون رقم موجب: TQT/T1.');
+  if (wantT && Number(wantT[1]) < 1)
+    return bad('INVALID TST NUMBER', 'مفيش TST رقم ' + wantT[1] + '. الترقيم يبدأ من T1.');
   if (wantT){
     const all = (Sim.pnr.tsts || (Sim.pnr.tst ? [Sim.pnr.tst] : []));
     const hit = all.find(t => String(t.number || '').replace(/\D/g, '') === String(wantT[1]).padStart(5, '0'));
@@ -7619,7 +7635,19 @@ function cmdFP(entry){
   Sim.pnr.fops = Sim.pnr.fops || [];
   const dup = Sim.pnr.fops.findIndex(x => String(x.text) === val);
   if (dup < 0){
-    const mine = Sim.pnr.fops.filter(x => (x.pax || '') === (pax || ''));
+    /* الحد 3 لكل مسافر: سطر من غير /P بيخص كل المسافرين، فبيتحسب على P1 كمان */
+    const paxNums = t => {
+      const m = /^P(\d+)(?:-(\d+))?$/.exec(String(t || ''));
+      if (!m) return [];                       /* من غير راكب = كل المسافرين */
+      const a = +m[1], b = m[2] ? +m[2] : a;
+      const out = []; for (let i = a; i <= b; i++) out.push(i); return out;
+    };
+    const mineNums = paxNums(pax);
+    const mine = Sim.pnr.fops.filter(x => {
+      const theirs = paxNums(x.pax);
+      if (!theirs.length || !mineNums.length) return true;   /* أي واحد منهم بيخص الكل */
+      return theirs.some(n => mineNums.includes(n));
+    });
     if (mine.length >= 3)
       return bad('CHECK FORMAT', 'أماديوس بيقبل 3 أشكال دفع كتير للمسافر الواحد. امسح واحد بـ XE الأول.');
     Sim.pnr.fops.push({ text: val, pax: pax || '' });
@@ -8989,7 +9017,9 @@ function issueExchange(P, ending){
     /* المستند الجديد بقى مصدر الحقيقة: نلغي الكاش عشان العرض والاسترداد يقرأوا سطوره المخزنة */
     P.eticket = null;
     /* المستند الوسيط بقى مستهلك (كوبوناته E) — سطر FA بتاعه بيتشال من الخطوط الحية */
-    P.fareLines = (P.fareLines || []).filter(l => String(l.text || '').indexOf(old.num) < 0);
+    /* سطر FA بتاع المستند القديم بيفضل معروض (أصل المستند) */
+    P.fareLines = (P.fareLines || []).filter(l =>
+      /^FA /.test(String(l.text || '')) || String(l.text || '').indexOf(old.num) < 0);
     P.issuedPax = P.issuedPax || {};
     P.issuedPax[paxNo] = newNum;
   }
@@ -9011,15 +9041,21 @@ function issueExchange(P, ending){
   /* لو فيه مسافرين تانيين على السجل، سطور مستنداتهم بتفضل — التبادل بيخص مستند واحد بس */
   /* سطر FA بتاع المستند المتبدل بيتشال، وسطور FO القديمة بتفضل —
      كل تبادل بيضيف FO بيوصل للمستند اللي قبله (سلسلة) */
+  /* سطر FA بتاع المستند المتبدل بيفضل معروض (الأصل) — بنفصله قبل الفلتر اللي بيشيل رقم المستند */
+  const origFaLines = (P.fareLines || []).filter(l => /^FA /.test(String(l.text || '')) &&
+    String(l.text || '').indexOf(old.num) >= 0);
   const others = (P.fareLines || []).filter(l => {
     const x = String(l.text || '');
     return x.indexOf(old.num) < 0;
   });
-  const othersHaveFA = others.some(l => /^FA /.test(String(l.text || '')));
+  /* FA لمسافر تاني (مش الأصل) = مسار المستندات المتعددة */
+  const othersHaveFA = others.some(l => /^FA /.test(String(l.text || '')) &&
+    String(l.text || '').indexOf(old.num) < 0);
   if (othersHaveFA){
     P.fareLines = others.concat([
       { text: (ownerPtc === 'INF' ? 'FA INF ' : 'FA PAX ') + newNum + '/ET' + (P.segments[0] ? P.segments[0].al : old.airline) + '/' + nt.currency + nt.total.toFixed(2) + '/' +
           nt.issued + '/' + OFFICE + '/71212' + '\n    ' + '960/' + segRange },
+      ...origFaLines,
       { text: 'FO ' + P.foLine }
     ]);
     /* المستند الجديد لازم يتخزن في النسخة المحفوظة كمان — من غير كده RT بيرجّع الأصلي */
@@ -9032,7 +9068,7 @@ function issueExchange(P, ending){
   /* سطور FO القديمة بتفضل (سلسلة التبادل)، والجديد بيتضاف بعدها */
   const oldFoLines = others.filter(l => /^FO /.test(String(l.text || '')));
   /* سطور FA للمستندات القديمة بتفضل معروضة — الريكورد بيعرض كل مستنداته */
-  const oldFaLines = others.filter(l => /^FA /.test(String(l.text || '')));
+  const oldFaLines = others.filter(l => /^FA /.test(String(l.text || ''))).concat(origFaLines);
   P.fareLines = [
     /* نفس شكل الإصدار العادي: المكتب ورقم الوكيل، ومش placeholder */
     { text: (ownerPtc === 'INF' ? 'FA INF ' : 'FA PAX ') + newNum + '/ET' + (P.segments[0] ? P.segments[0].al : old.airline) + '/' + nt.currency + nt.total.toFixed(2) + '/' +
@@ -9983,6 +10019,21 @@ function trdcDocOf(text){
   const m = /(\d{3}-?\d{10})/.exec(String(text || ''));
   return m ? m[1] : null;
 }
+/* تقرير المبيعات مابيحسبش مستند ملغي: بنشيل سطره (TKTT/EMDS/RFND) من التقرير */
+function tjqDropDoc(P, num, kinds){
+  const digits = String(num || '').replace(/\D/g, '');
+  if (!digits) return;
+  /* التقرير بيفصل كود الشركة (077) عن الرقم: بنقارن آخر 10 أرقام */
+  const core = digits.slice(-10), al = digits.slice(0, 3);
+  const keep = l => {
+    const tok = String(l).trim().split(/\s+/);
+    const same = tok[2] === core && (tok[1] === al || !tok[1] || tok[1] === '-');
+    return !(same && kinds.includes(String(tok[tok.length - 1])));
+  };
+  if (Array.isArray(P.tjq)) P.tjq = P.tjq.filter(keep);
+  if (typeof Sim !== 'undefined' && Array.isArray(Sim.tjqLog)) Sim.tjqLog = Sim.tjqLog.filter(keep);
+}
+
 function cmdTRDC(entry, P){
   if (!P) return noPnr();
   const raw = String(entry || '').replace(/^TRDC/, '').replace(/^\//, '').trim();
@@ -10061,6 +10112,8 @@ function cmdTRDC(entry, P){
     if (P.fareLines) P.fareLines.forEach(l => {
       if (String(l.text || '').indexOf(number) >= 0) l.text = String(l.text).replace('/ER', '/ET');
     });
+    /* الاسترداد اتلغى: سطر RFND بتاعه بيتشال من التقرير كمان */
+    tjqDropDoc(P, tk.num, ['RFND']);
     ev('TRDC', { doc: tk.num, refund: true });
     return ok('OK - DOCUMENT(S) CANCELLED',
       'الاسترداد اللي اتعمل على التذكرة ' + tk.num + ' في نفس اليوم اتلغى: الكوبونات رجعت O وخط FA رجع ET. ' +
@@ -10080,6 +10133,8 @@ function cmdTRDC(entry, P){
     if (String(l.text || '').indexOf(number) >= 0) l.text = String(l.text).replace('/ET', '/VT');
   });
   P.voided = { at: simNow(), doc: tk.num };
+  /* المستند الملغي مش بيع: سطر TKTT/EMDS بتاعه بيتشال من تقرير اليوم */
+  tjqDropDoc(P, tk.num, ['TKTT', 'EMDS', 'EXCH']);
   ev('TRDC', { doc: tk.num });
   return ok('OK - DOCUMENT(S) CANCELLED',
     'التذكرة ' + tk.num + ' اتلغت (void) في نفس يوم الإصدار: كل الكوبونات بقت V، ورقمها بيتشال من المبيعات. ' +
