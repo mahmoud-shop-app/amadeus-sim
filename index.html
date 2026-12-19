@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 135 -->
+<!-- AMADEUS-SIM BUILD 137 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5371,6 +5371,17 @@ function clearStoredRecords(){
 
 function ev(type, data){ Sim.log.push({ type, at: Date.now(), data: data || {} }); }
 
+/* ريكورد مصدَّر اتغيّر (سيجمنت/كلاس/تاريخ/خدمة): التذكرة بقت قديمة ولازم تتعاد إصدارها.
+   التحذير بيطلع على الشاشة في أول الرد، مش في الشرح بس. */
+function reissueWarning(P){
+  const p = P || (typeof Sim !== 'undefined' ? Sim.pnr : null);
+  if (!p || !p.ticketed) return '';
+  const live = (p.tickets || []).filter(x => !(typeof ticketIsVoided === 'function' && ticketIsVoided(p, x.num))).length;
+  if (!live) return '';
+  p.reissueRequired = true;
+  return 'WARNING - TICKET MUST BE REISSUED\n';
+}
+
 function ok(out, explain){ return { out: out || '', cls:'', explain: explain || '' }; }
 function good(out, explain){ return { out: out || '', cls:'ok', explain: explain || '' }; }
 /* كل رسالة خطأ بتتطبع بنصها الثابت من js/errors.js، والشرح العربي بيتخزن
@@ -5641,6 +5652,7 @@ function cmdSS(entry){
       arrNext: f.arrNext, eqp: f.eqp
     });
     ev('SS', { mode:'long', al:f.al, flt:f.flt, cls:m[3], org:m[5], dst:m[6], pax:n });
+    Sim.pnr.reissueWarn = reissueWarning(Sim.pnr);
     const seg = Sim.pnr.segments[Sim.pnr.segments.length - 1];
     Sim.pnr.logChange('OS', (seg.al + ' ' + seg.flt + ' ' + seg.cls + ' ' + ddmmm(seg.dt) + ' ' + seg.org + seg.dst).trim());
     return ok(((Sim.pnr && Sim.pnr.rpLine) ? Sim.pnr.rpLine(Sim.pnr.locator) : 'RP/' + OFFICE + '/') + '\n' + sellEcho(seg, Sim.pnr.segments.length + Sim.pnr.names.length) + '\n     SEE RTSVC');
@@ -5687,7 +5699,7 @@ function cmdSS(entry){
     : (wlSeg && wlSeg.status === 'UN'
       ? 'السيجمنت unable (UN): الشركة ماعندهاش كرسي في الدرجة دي. السيجمنت بيفضل في خط السفر كمرجع، ومابيتسعّرش ومابيتصدرش — لو عايز تحجز فعلاً، غيّر الدرجة أو التاريخ.'
       : null);
-  return ok(out.join('\n'), note);
+  return ok(reissueWarning(Sim.pnr) + out.join('\n'), note);
 }
 
 /* ---------------- SI : سيجمنت سطحي (ARNK) ----------------
@@ -6361,7 +6373,12 @@ function itineraryFare(segments){
     const a = segments[i], b = segments[i + 1];
     const f = fareFor(a.org, a.dst, a.cls);
     if (b && b.org === a.dst && b.dst === a.org){
-      if (f) comps.push({ legs: [a, b], fare: f, oneWay: false });
+      /* كل سيجمنت بيتسعّر بدرجته هو: رايح M وراجع J مش معناه إن الاتنين M */
+      /* نفس سوق الرحلة (جدول الذهاب) بدرجة الراجع: الأجرة ذهاب وعودة بتتسعّر من سوق واحد،
+         واللي بيتغير مع درجة الراجع هو معامل الدرجة وأساس الأجرة */
+      const fb = fareFor(a.org, a.dst, b.cls);
+      if (f && fb) comps.push({ legs: [a, b], fare: f, fareB: fb, oneWay: false, mixed: a.cls !== b.cls });
+      else if (f) comps.push({ legs: [a, b], fare: f, oneWay: false });
       i += 2;
     } else {
       if (f) comps.push({ legs: [a], fare: f, oneWay: true });
@@ -6374,9 +6391,16 @@ function itineraryFare(segments){
   comps.forEach(c => {
     const conv = v => fxAmount(v, c.fare.currency, cur);
     /* سيجمنت لوحده = اتجاه واحد، وزوج ذهاب وعودة = أجرة الذهاب والعودة */
-    const amount = c.oneWay ? conv(c.fare.oneWay || Math.round(c.fare.base * 0.62)) : conv(c.fare.base);
-    c.amount = Math.round(amount * 100) / 100;
-    c.legAmount = Math.round((c.amount / c.legs.length) * 100) / 100;
+    /* نصيب كل جزء: اتجاه واحد = الأجرة كلها، ذهاب وعودة = نص لكل اتجاه بدرجته هو */
+    let shares;
+    if (c.oneWay){
+      shares = [conv(c.fare.oneWay || Math.round(c.fare.base * 0.62))];
+    } else {
+      shares = [conv(c.fare.base) / 2, conv((c.mixed && c.fareB ? c.fareB.base : c.fare.base)) / 2];
+    }
+    c.legShares = shares.map(v => Math.round(v * 100) / 100);
+    c.amount = Math.round(c.legShares.reduce((a, v) => a + v, 0) * 100) / 100;
+    c.legAmount = c.legShares[0];
     c.fare.taxes.forEach(t => {
       const amt = Math.round(conv(t.amount) * (comps.length > 1 && c.oneWay ? 0.5 : 1) * 100) / 100;
       const hit = taxMap.find(x => x.code === t.code);
@@ -6389,13 +6413,20 @@ function itineraryFare(segments){
   let cons = '';
   comps.forEach((c, ci) => {
     c.legs.forEach((leg, li) => {
-      if (ci === 0 && li === 0) cons += leg.org + ' ' + leg.al + ' ' + leg.dst + (comps.length === 1 ? ' ' : '') + c.legAmount.toFixed(2) + ' ';
-      else cons += leg.al + ' ' + leg.dst + c.legAmount.toFixed(2) + ' ';
+      const share = (c.legShares ? c.legShares[li] : c.legAmount).toFixed(2);
+      if (ci === 0 && li === 0) cons += leg.org + ' ' + leg.al + ' ' + leg.dst + (comps.length === 1 ? ' ' : '') + share + ' ';
+      else cons += leg.al + ' ' + leg.dst + share + ' ';
     });
   });
   const construction = cons.trim() + 'NUC' + base.toFixed(2) + 'END ROE1.00';
   const last = comps[comps.length - 1].legs.slice(-1)[0];
+  /* أساس الأجرة لكل جزء في ترتيب الرحلة — العرض بيعرض أساس كل سيجمنت بنفسه */
+  const legBases = [];
+  comps.forEach(c => c.legs.forEach((leg, i) => {
+    legBases.push(c.mixed && i === 1 && c.fareB ? c.fareB.basis : c.fare.basis);
+  }));
   const fare = Object.assign({}, comps[0].fare, {
+    legBases,
     base, taxes, taxTotal, total: Math.round((base + taxTotal) * 100) / 100,
     currency: cur, org: comps[0].legs[0].org, dst: last.dst
   });
@@ -6741,9 +6772,11 @@ function cmdTQT(entry){
     const amount = (t.amounts && t.amounts[i] != null) ? t.amounts[i] : null;
     L.push(line.padEnd(30) + paxPtc(n) + (amount != null ? '  ' + f.currency + ' ' + amount.toFixed(2) : ''));
   });
+  const tqtBases = (f && f.legBases) || [];
   t.segments.forEach((s, i) => {
+    const basis = tqtBases[i] || f.basis;
     L.push(' ' + (i+1) + '  ' + s.org + ' ' + s.al + ' ' + s.flt + ' ' + s.cls + ' ' + ddmmm(s.dt) + ' ' + s.dep +
-      ' OK ' + f.basis.padEnd(16) + ddmmm(s.dt) + ' ' + f.bag);
+      ' OK ' + String(basis).padEnd(16) + ddmmm(s.dt) + ' ' + f.bag);
     L.push('    ' + s.dst);
   });
   L.push('FARE  F ' + f.currency + ' ' + f.base.toFixed(2).padStart(11));
@@ -7015,8 +7048,9 @@ function cmdXE(entry){
 /* ---------------- SB : تغيير تاريخ سيجمنت ---------------- */
 function cmdSB(entry){
   if (!Sim.pnr) return noPnr();
-  const m = /^SB(\d{2}[A-Z]{3})(\d+)$/.exec(entry);
-  if (!m) return bad('INVALID FORMAT', 'صيغة تغيير التاريخ: SB + التاريخ الجديد + رقم السيجمنت. مثال: SB28DEC2');
+  /* SB<DDMMM><segment>[/M<new class>] — تغيير تاريخ، أو تغيير كلاس (أو الاتنين مع بعض) */
+  const m = /^SB(\d{2}[A-Z]{3})(\d+)(?:\/M([A-Z]))?$/.exec(entry);
+  if (!m) return bad('INVALID FORMAT', 'صيغة تغيير التاريخ: SB + التاريخ الجديد + رقم السيجمنت. مثال: SB28DEC2 — ولتغيير الكلاس: SB28DEC2/MY');
   const dt = parseDateOrNull(m[1]);
   if (!dt) return bad('INVALID DATE', 'التاريخ الجديد لازم يكون يوم+شهر وميكونش في الماضي.');
   const el = parseInt(m[2], 10);
@@ -7024,14 +7058,31 @@ function cmdSB(entry){
   if (!s) return bad('SEGMENT DOES NOT EXIST', 'مفيش سيجمنت بالرقم ده. الأرقام هي نفس أرقام RT.');
   /* نفس التاريخ: مفيش تغيير — نسكت على السجل ونسيب السيجمنت زي ما هو */
   const oldDt = s.dt instanceof Date ? s.dt : parseDDMMM(s.dt);
-  if (oldDt && oldDt.toDateString() === dt.toDateString())
+  const newCls = m[3] || null;
+  /* الكلاس الجديد لازم يكون معروض على نفس الرحلة */
+  if (newCls){
+    /* الدرجة لازم تكون من درجات المحاكي، ومعلَنة على نفس الرحلة */
+    if (typeof CLASS_MUL !== 'undefined' && !(newCls in CLASS_MUL))
+      return bad('CHECK FORMAT', 'الدرجة ' + newCls + ' مش من درجات المحاكي (' + Object.keys(CLASS_MUL).join(' ') + ').');
+    const rows = (typeof getRoute === 'function' ? getRoute(s.org, s.dst) : null) || [];
+    const fl = rows.find(r => r.al === s.al && Number(r.flt) === Number(s.flt));
+    if (fl && fl.seats && !(newCls in fl.seats))
+      return bad('CLASS NOT AVAILABLE', 'الدرجة ' + newCls + ' مش معروضة على الرحلة دي. شوف AN وشوف الدرجات المتاحة.');
+  }
+  const sameDate = oldDt && oldDt.toDateString() === dt.toDateString();
+  if (sameDate && !newCls)
     return bad('SAME SEGMENT DATE', 'السيجمنت ' + el + ' على ' + ddmmm(dt) + ' بالفعل — مفيش تغيير اتعمل على السجل.');
+  if (newCls && newCls === s.cls && sameDate)
+    return bad('SAME SEGMENT DATE', 'السيجمنت ' + el + ' على ' + ddmmm(dt) + ' في الدرجة ' + newCls + ' بالفعل — مفيش تغيير.');
+  const oldCls = s.cls;
   s.dt = dt;
-  Sim.pnr.logChange('CS', (s.al + ' ' + s.flt + ' ' + s.org + s.dst + ' ' + ddmmm(dt)).trim());
+  if (newCls) s.cls = newCls;
+  Sim.pnr.logChange('CS', (s.al + ' ' + s.flt + ' ' + s.org + s.dst + ' ' + ddmmm(dt) + (newCls ? ' ' + oldCls + '>' + newCls : '')).trim());
   if (Sim.pnr.tst) Sim.pnr.tst = null;
-  ev('SB', { seg: el, date: yymmdd(dt) });
-  return ok(Sim.pnr.display(),
-    'التاريخ اتغير على السيجمنت. في الشغل الحقيقي ده مش تغيير مجاني: التذكرة القديمة بتتعدّل أو تتعاد إصدارها حسب قواعد السعر، وممكن يكون فيها غرامة — اقرا FQN*PE قبل ما تقول للعميل السعر.');
+  ev('SB', { seg: el, date: yymmdd(dt), cls: newCls || oldCls });
+  return ok(reissueWarning(Sim.pnr) + Sim.pnr.display(),
+    (newCls ? 'الدرجة اتغيرت من ' + oldCls + ' لـ' + newCls + ' والتاريخ بقى ' + ddmmm(dt) + '. ' : 'التاريخ اتغير على السيجمنت. ') +
+    'في الشغل الحقيقي ده مش تغيير مجاني: التذكرة القديمة بتتعدّل أو تتعاد إصدارها حسب قواعد السعر، وممكن يكون فيها غرامة — اقرا FQN*PE قبل ما تقول للعميل السعر.');
 }
 
 /* ---------------- XI : إلغاء كل خطوط السفر ---------------- */
@@ -8044,10 +8095,13 @@ function tstEditBlock(P){
     /* نوع المسافر من الاسم نفسه: بالغ/طفل/رضيع — مش ADT ثابت لكل الصفوف */
     L.push(' ' + (i + 1) + '.' + nm.padEnd(24) + String((typeof paxPtc === 'function' ? paxPtc(n) : (n.ptc || 'ADT'))));
   });
+  /* أساس الأجرة لكل سيجمنت من بياناته هو — الرحلة ممكن تكون أكتر من fare component */
+  const legBases = (t.fare && t.fare.legBases) || [];
   (t.segments || P.segments).forEach((sg, i) => {
     const dt = sg.dt instanceof Date ? sg.dt : (parseDDMMM(sg.dt) || simNow());
+    const basis = legBases[i] || t.fare.basis;
     L.push(' ' + (i + 1) + ' ' + sg.org + sg.al + ' ' + String(sg.flt).padStart(3) + ' ' + sg.cls + ' ' +
-      ddmmm(dt) + (sg.dep || '').replace(':', '') + ' OK ' + String(t.fare.basis).padEnd(10) + ' ' + ddmmm(dt) + ddmmm(dt));
+      ddmmm(dt) + (sg.dep || '').replace(':', '') + ' OK ' + String(basis).padEnd(10) + ' ' + ddmmm(dt) + ddmmm(dt));
   });
   L.push('FARE    ' + (t.fareLetter || 'F') + ' ' + cur + ' ' + t.fare.base.toFixed(2).padStart(10));
   const taxes = (t.exchTaxes || (t.exchTaxes = []));
@@ -8873,7 +8927,8 @@ function refundBlock(rec){
   L.push('U   FARE USED              ' + padMoney(cur, rec.fareUsed, 12) + ed('U'));
   L.push('    FARE REFUND            ' + padMoney(cur, rec.farePaid - rec.fareUsed, 12));
   L.push('XT  TAX REFUND             ' + padMoney(cur, rec.taxRefund, 12) + ' >TRFT' + ed('XT'));
-  if (rec.penalty) L.push('    PENALTY                ' + padMoney(cur, rec.penalty, 12) + ed('CP'));
+  /* سطر الغرامة بيظهر دايمًا — 0.00 معناها إن مفيش غرامة على المستند ده (اتخصمت على مستند تاني مثلًا) */
+  L.push('    PENALTY                ' + padMoney(cur, rec.penalty || 0, 12) + ed('CP'));
   L.push('    REFUND TOTAL           ' + padMoney(cur, refundTotal(rec), 12));
   L.push('');
   L.push('FM  COMMISSION             ' + padMoney(cur, rec.commission, 12) + ed('FM'));
