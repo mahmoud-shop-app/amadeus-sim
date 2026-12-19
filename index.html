@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 139 -->
+<!-- AMADEUS-SIM BUILD 140 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5795,35 +5795,53 @@ function cmdNM(entry){
     body = body.replace(im[0], '').trim();
   }
 
-  /* الطفل كمان: (CHD/10JAN18) — لازم يتشال قبل التقسيم على / وإلا اسمه بيتقطع */
-  let chd = null;
-  const cm = /\(\s*CHD\/(\d{2}[A-Z]{3}\d{2})\s*\)/.exec(body);
-  if (cm){ chd = { dob: cm[1] }; body = body.replace(cm[0], '').trim(); }
-
-  const parts = body.split('/').map(x => x.trim()).filter(Boolean);
-  if (parts.length < 2) return bad('INVALID FORMAT', 'The name needs LAST/FIRST.');
-  const last = parts[0].replace(/\s+/g, '');
-  const firsts = parts.slice(1);
-  if (firsts.length < count) return bad('INVALID FORMAT', 'NM count does not match the number of names.');
+  /* تقسيم الأسماء: كل اسم بيبدأ بلقب وبعده /. الحدود بين الأسماء بتيجي بعد قوس (CHD/…) أو بعد اللقب،
+     مش أي مسافة — عشان "JONES/CANDY MS(CHD/05APR24)JONES/TOM MR" يبقوا اسمين مش اسم ملخبط. */
+  const marked = body
+    .replace(/\)(?=\s*\d*[A-Z][A-Z' ]*\/)/g, ')\u0002')
+    .replace(/(MR|MRS|MS|MSTR|MISS|DR)\s+(?=\d*[A-Z][A-Z' ]*\/)/g, '$1\u0002')
+    .replace(/(MR|MRS|MS|MSTR|MISS|DR)\s*\/(?=\d*[A-Z][A-Z' ]*\/)/g, '$1\u0002')
+    /* اسم تاني بنفس اللقب: NM2ALPHA/BETA MR/GAMMA MRS */
+    .replace(/(MR|MRS|MS|MSTR|MISS|DR)\s*\/(?=[A-Z][A-Z' ]*(?:\s|$))/g, '$1\u0002');
+  const chunks = marked.split('\u0002').map(x => x.trim()).filter(Boolean);
+  if (!chunks.length) return bad('INVALID FORMAT', 'The name needs LAST/FIRST.');
+  const records = [];
+  for (const chunk of chunks){
+    let rest = chunk;
+    let per = 1;
+    const lead = /^(\d+)/.exec(rest);
+    if (lead){ per = Math.max(1, Number(lead[1])); rest = rest.slice(lead[0].length).trim(); }
+    let ptc = 'ADT', dob = null;
+    const ownChd = /\(\s*CHD\/(\d{2}[A-Z]{3}\d{2})\s*\)/.exec(rest);
+    if (ownChd){ ptc = 'CHD'; dob = ownChd[1]; rest = rest.replace(ownChd[0], '').trim(); }
+    const slash = rest.indexOf('/');
+    /* مفيش لقب في الجزء ده: الاسم بياخد لقب الاسم اللي قبله (NM2ALPHA/BETA MR/GAMMA MRS) */
+    const inheritLast = slash < 0 && records.length ? records[records.length - 1].last : null;
+    if (slash < 0 && !inheritLast) return bad('INVALID FORMAT', 'The name needs LAST/FIRST.');
+    const last = slash < 0 ? inheritLast : rest.slice(0, slash).replace(/\s+/g, '');
+    const bits = (slash < 0 ? rest : rest.slice(slash + 1)).split(/\s+/).filter(Boolean);
+    if (!bits.length) return bad('INVALID FORMAT', 'The name needs LAST/FIRST.');
+    const title = bits.length > 1 ? bits[bits.length - 1] : '';
+    const first = bits.slice(0, Math.max(1, bits.length - 1)).join(' ');
+    records.push({ last, first, title, ptc, dob, per });
+  }
+  const totalCount = records.reduce((a, r) => a + r.per, 0);
+  if (totalCount < count) return bad('INVALID FORMAT', 'NM count does not match the number of names.');
 
   /* تسعة مسافرين هو حد الحجز العادي — العاشر محتاج حجز مجموعة باسم، والرفض قبل ما الاسم يتضاف */
   const seatedBefore = Sim.pnr.names.filter(n => String(n.ptc || 'ADT').toUpperCase() !== 'INF').length;
-  if (seatedBefore + count > 9 && !Sim.pnr.groupName)
+  if (seatedBefore + totalCount > 9 && !Sim.pnr.groupName)
     return bad('NAMES EXCEED 9 - NEED CORPORATION/GROUP NAME',
       'الحجز العادي بياخد 9 مسافرين بالكتير. لعشرة أو أكتر لازم حجز مجموعة: NG<اسم المجموعة> الأول، وبعدها البيع بيبقى مجموعة (/SG) وسعر المجموعة بيختلف.');
-  if (Sim.pnr.group && Sim.pnr.group.named + count > Sim.pnr.group.total)
+  if (Sim.pnr.group && Sim.pnr.group.named + totalCount > Sim.pnr.group.total)
     return bad('CHECK NUMBER IN GROUP', 'المجموعة اسمها ' + Sim.pnr.group.total + ' مسافر، ومفيش مكان لأسماء أكتر من كده.');
-  firsts.slice(0, count).forEach((fp, idx) => {
-    let ptc = 'ADT', dob = null, clean = fp;
-    const own = /\(\s*CHD\/(\d{2}[A-Z]{3}\d{2})\s*\)/.exec(fp);
-    if (own){ ptc = 'CHD'; dob = own[1]; clean = fp.replace(own[0], '').trim(); }
-    else if (chd && idx === 0){ ptc = 'CHD'; dob = chd.dob; }
-    const bits = clean.split(/\s+/).filter(Boolean);
-    const title = bits.length > 1 ? bits[bits.length - 1] : '';
-    const first = bits.slice(0, Math.max(1, bits.length - 1)).join(' ');
-    Sim.pnr.names.push({ last, first, title, ptc, dob, inf: null });
-  Sim.pnr.logChange('ON', last + '/' + first + (title ? ' ' + title : ''));
+  records.forEach(rec => {
+    for (let k = 0; k < rec.per; k++){
+      Sim.pnr.names.push({ last: rec.last, first: rec.first, title: rec.title, ptc: rec.ptc, dob: rec.dob, inf: null });
+      Sim.pnr.logChange('ON', rec.last + '/' + rec.first + (rec.title ? ' ' + rec.title : ''));
+    }
   });
+  const last = records[records.length - 1].last, first = records[records.length - 1].first, title = records[records.length - 1].title;
   if (inf){
     const infLast = inf.last || last;
     Sim.pnr.names.push({ last: infLast, first: inf.first, title: '', ptc:'INF', dob: inf.dob, inf: null });
@@ -5831,7 +5849,7 @@ function cmdNM(entry){
   }
   /* عدّاد المجموعة: كل اسم مسجل بيقلّل الباقي وبيزوّد عدّاد الأسماء */
   if (Sim.pnr.group){
-    Sim.pnr.group.named += count;
+    Sim.pnr.group.named += totalCount;
     Sim.pnr.group.left = Math.max(0, Sim.pnr.group.total - Sim.pnr.group.named);
   }
   ev('NM', { last, count });
@@ -6910,9 +6928,10 @@ function cmdTTP(entry){
   const now = simNow();
   const dateTok = ddmmm(now) + String(now.getFullYear()).slice(2);
   const segEls = P.numbered().filter(e => e.kind === 'seg' && !e.ref.arnk).map(e => e.num);
-  const chosen = opt.segs.length ? opt.segs : segEls;
-  const badSeg = chosen.find(n => segEls.indexOf(n) < 0);
-  if (badSeg) return bad('CHECK SEGMENT ENTRY', 'مفيش سيجمنت بالرقم ' + badSeg + '. أرقام السيجمنتات هي نفس أرقام RT.');
+  /* TTP/S<n>: الرقم ممكن يكون رقم العنصر في RT أو ترتيب السيجمنت في خط السفر — بنقبل الاتنين */
+  const toElem = n => (segEls.indexOf(n) >= 0 ? n : (segEls[n - 1] != null ? segEls[n - 1] : null));
+  const chosen = opt.segs.length ? opt.segs.map(toElem) : segEls;
+  if (chosen.some(n => n == null)) return bad('CHECK SEGMENT ENTRY', 'مفيش سيجمنت بالرقم ده. اكتب TTP/S ورقم السيجمنت زي ما هو في RT.');
   const segTok = (chosen.length === segEls.length && segEls.length) ? String(segEls[segEls.length - 1]) : chosen.join(',');
 
   /* في أماديوس كل راكب بياخد تذكرة لوحده: FA PAX للبالغ و FA INF للطفل الرضيع */
@@ -11985,13 +12004,15 @@ if (clearAllBtn){
     if (!clearArmed){
       clearArmed = true;
       clearAllBtn.textContent = 'Click again to delete all';
-      clearTimer = setTimeout(() => { clearArmed = false; clearAllBtn.textContent = 'Clear all work'; }, 5000);
+      clearTimer = setTimeout(() => { clearArmed = false; clearAllBtn.textContent = 'Clear all work'; }, 15000);
       return;
     }
     clearTimeout(clearTimer);
     clearArmed = false;
     clearAllBtn.textContent = 'Clear all work';
+    /* بيمسح الستور ويكتب عليه فاضي — عشان أي حفظ بعده مايرجّعش الريكوردات القديمة */
     if (typeof clearStoredRecords === 'function') clearStoredRecords();
+    try { localStorage.setItem('amadeus-sim-records-v1', JSON.stringify({ at: Date.now(), records: {} })); } catch (e) { }
     Object.keys(AREAS).forEach(k => { const s = AREAS[k].session; if (s && s.reset) s.reset(); });
     const a = AREAS[activeArea] || AREAS.A;
     if (a && a.session) Sim = a.session;
