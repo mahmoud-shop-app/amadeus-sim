@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 187 -->
+<!-- AMADEUS-SIM BUILD 188 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5259,6 +5259,7 @@ const COND = {
   'NO CURRENT FARE IN SYSTEM':        [7000,  'مفيش سعر حالي محفوظ للعنصر ده.'],
   'NO TST':                           [2090,  'مفيش TST على الحجز.'],
   'NO TST RECORD EXISTS':             [2090,  'مفيش ريكورد TST بالرقم ده.'],
+  'INVALID SEGMENT SELECT':           [5,     'رقم الكوبون/السيجمنت غلط.'],
   'INVALID TST NUMBER':               [2075,  'رقم الـTST غلط.'] ,
   'NO TSM':                           [10747, 'مفيش TSM على الحجز. اعمله بـ TQM.'],
   'NO TICKET RECORD':                 [2076,  'مفيش سجل تذكرة للعنصر ده.'],
@@ -7486,7 +7487,9 @@ function cmdXE(entry){
     const left = Sim.pnr.segments.filter(sg => !sg.arnk && !targets.some(t => t.ref === sg)).length;
     /* التذكرة هي اللي بتمنع: EMD على خدمة من غير سيجمنت ليه مسار عرض خاص بيه في TQM */
     const live = (Sim.pnr.tickets || []).filter(x => !(typeof ticketIsVoided === 'function' && ticketIsVoided(Sim.pnr, x.num))).length;
-    if (!left && live)
+    /* ريكورد مصدَّر: مسموح تلغي آخر سيجمنت (تغيير التاريخ بيمشي كده)، والتذكرة بتتحول لمحتاجة إعادة إصدار.
+       الرفض لريكورد فيه مستند ومش مصدَّر (EMD مثلاً). */
+    if (!left && live && !Sim.pnr.ticketed)
       return bad('PNR HAS DOCUMENTS - CANCEL DOCUMENT FIRST',
         'حذف آخر سيجمنت بيسيب مستند (تذكرة/EMD) من غير رحلة. ' +
         'الغي المستند الأول (void في نفس يوم الإصدار أو استرداد)، وبعدها احذف السيجمنت. ' +
@@ -10269,6 +10272,8 @@ function cmdTJQ(entry, P){
     if (!picked.length) return ok('TJQ/QTC-' + kind + '\nNO ' + (kind === 'RFND' ? 'REFUND' : kind) + ' RECORDS');
     return ok('TJQ/QTC-' + kind + '\n' + picked.join('\n'));
   }
+  /* السجل على مستوى المكتب ومش بيتصفّر مع ريكورد جديد: بنقول منين بيبدأ عشان التلميذ ما يتلخبطش */
+  L.push('PERIOD: FROM START OF SESSION  -  ' + lines.length + ' TRANSACTION(S)');
   if (!lines.length) L.push('NO TRANSACTIONS IN THIS PERIOD');
   else lines.forEach(l => L.push(l));
   return ok(L.join('\n'), 'ده تقرير المبيعات: كل إصدار واسترداد بيتسجل بسطر. /QTC-RFND بيعرض الاستردادات بس.');
