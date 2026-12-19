@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 156 -->
+<!-- AMADEUS-SIM BUILD 157 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -11640,6 +11640,7 @@ function runInstant(area, command){
     if (out.length && norm(out[0]) === norm(command)) out.shift();
     print(area, out.join('\n'), res.cls || '');
   }
+  {const rt0 = document.getElementById('rec-text'); if (rt0) rt0.textContent = '';}
   if (res && res.explain && typeof TEACH_MODE !== 'undefined' && TEACH_MODE){
     const rt = document.getElementById('rec-text');
     if (rt) rt.textContent = res.explain;
@@ -11662,6 +11663,8 @@ function submit(area, instant=false){
   const v=area.input.value;
   if(!v.trim()){area.input.value='';refreshCommandCursor(area);return;}
   const cmd=v.trim().toUpperCase();
+  /* لوحة الشرح بتتفضى أول ما الإدخال يتقدّم — قبل أي تنفيذ، وبلا شرط */
+  {const rt0=document.getElementById('rec-text'); if(rt0) rt0.textContent='';}
   area.history.push(cmd);
   if(area.history.length>10)area.history.shift();
   area.histIdx=area.history.length;
