@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 200 -->
+<!-- AMADEUS-SIM BUILD 201 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5399,11 +5399,63 @@ let Sim = new Session();   // points at the work area being used
    فالتلميذ يقدر يرجع لتمرينه بعد ما يقفل الصفحة أو يعمل refresh.
    ------------------------------------------------------------------ */
 const RECORD_STORE_KEY = 'amadeus-sim-records-v1';
+
+/* وقت آخر تعديل على الريكورد. عليه بيتحدد مين الأحدث لما تابين مفتوحين على نفس المتصفح
+   يكتبوا في نفس المخزن. ريكورد قديم مالوش وقت = أقدم من أي ريكورد ليه وقت. */
+function recordTime(p){ return Number((p && p.updatedAt) || 0) || 0; }
+
+/* دمج مخزنين ريكوردات: لكل لوكيتر الأحدث وقتًا بيفوز، والريكوردات الجديدة بتتضاف.
+   من غير الدمج ده تاب قديم كان بيمسح شغل تاب أحدث لأنه كان بيكتب المخزن كله من ذاكرته. */
+function mergeRecordMaps(oldMap, newMap){
+  const out = {};
+  Object.keys(oldMap || {}).forEach(loc => { out[loc] = oldMap[loc]; });
+  Object.keys(newMap || {}).forEach(loc => {
+    const cur = out[loc];
+    if (!cur || recordTime(newMap[loc]) >= recordTime(cur)) out[loc] = newMap[loc];
+  });
+  return out;
+}
+/* سجل المبيعات (TJQ) على مستوى المكتب: اتحاد السطور — كل سطر برقمه الفريد، فمفيش تكرار */
+function mergeTjqLines(a, b){
+  const out = (a || []).slice();
+  (b || []).forEach(l => { if (out.indexOf(l) < 0) out.push(l); });
+  return out;
+}
+/* تواريخ السيجمنتس بترجع نصوص من التخزين: بنرجّعها Date عشان العرض يطبع 24DEC مش timestamp */
+function reviveSegDates(list){
+  (list || []).forEach(sg => {
+    if (!sg || typeof sg.dt !== 'string') return;
+    if (/^\d{4}-\d{2}-\d{2}T/.test(sg.dt)){ const iso = new Date(sg.dt); if (!isNaN(iso.getTime())) { sg.dt = iso; return; } }
+    if (typeof parseDDMMM === 'function'){ const d = parseDDMMM(sg.dt); if (d) sg.dt = d; }
+  });
+}
+/* ريكورد راجع من التخزين: التواريخ بترجع نصوص، وبيرجع PNR بتواريخ Date */
+function revivePnr(plain){
+  const p = Object.assign(new PNR(), plain);
+  reviveSegDates(p.segments);
+  /* الـTST بيحمل نسخته من السيجمنتس (segments) — من غير ما نصلّحها، TQT بيكسر بعد أي تحميل */
+  reviveSegDates(p.tst && p.tst.segments);
+  (p.tsts || []).forEach(t => reviveSegDates(t && t.segments));
+  (p.tstDeleted || []).forEach(d => reviveSegDates(d && d.tst && d.tst.segments));
+  /* تواريخ الحجز والتاريخ (createdAt/history.at) بترجع نصوص كمان — RH بيطبع تاريخ كل ترانزاكشن */
+  const reviveDate = v => {
+    if (v instanceof Date) return v;
+    if (typeof v === 'string'){ const d = new Date(v); if (!isNaN(d.getTime())) return d; }
+    return v;
+  };
+  p.createdAt = reviveDate(p.createdAt);
+  (p.history || []).forEach(tx => { if (tx && tx.at != null) tx.at = reviveDate(tx.at); });
+  if (typeof repairIssuedPax === 'function') repairIssuedPax(p);
+  return p;
+}
+
 /* نسخة الريكورد المحفوظة بتتحدّث مع أي تغيير مهم (مستند، TST، سجل محذوفات)
    عشان IG/RT مايرجعوش حالة أقدم. */
 function syncRecord(P){
   if (!P || !P.locator || !Sim || !Sim.saved) return;
   if (!Sim.saved[P.locator]) return;
+  /* وقت التعديل: ده اللي بيمنع تاب تاني (نسخته أقدم) يمسح التعديل ده بعد كده */
+  P.updatedAt = Date.now();
   try { Sim.saved[P.locator] = clonePnr(P); } catch (e) { /* تجاهل */ }
   /* الحفظ في المتصفح كمان: من غير كده إعادة تحميل الصفحة بترجّع snapshot الـER بس،
      فالتذاكر وسطور FA/FO وحالة الكوبونات بتضيع والريكورد بيفضل شكله سليم */
@@ -5413,12 +5465,52 @@ function syncRecord(P){
 function persistRecords(){
   if (typeof localStorage === 'undefined' || !Sim || !Sim.saved) return;
   try {
-    const plain = {};
-    Object.keys(Sim.saved).forEach(loc => { plain[loc] = JSON.parse(JSON.stringify(Sim.saved[loc])); });
+    const mine = {};
+    Object.keys(Sim.saved).forEach(loc => { mine[loc] = JSON.parse(JSON.stringify(Sim.saved[loc])); });
+    /* تابين على نفس المتصفح: كل واحد كان بيكتب المخزن كله من ذاكرته، فشغل التاب التاني
+       كان بيتمسح. بنقرا اللي في المخزن الأول وندمج لكل لوكيتر — الأحدث وقتًا بيفوز. */
+    let stored = null;
+    try { stored = JSON.parse(localStorage.getItem(RECORD_STORE_KEY) || 'null'); } catch (e) { stored = null; }
+    const merged = mergeRecordMaps((stored && stored.records) || {}, mine);
+    const tjq = mergeTjqLines((stored && Array.isArray(stored.tjqLog)) ? stored.tjqLog : [],
+      Array.isArray(Sim.tjqLog) ? Sim.tjqLog.slice() : []);
+    /* المخزن فيه نسخة أحدث من اللي في الذاكرة: ناخدها للذاكرة كمان (PNR كامل، مش كائن عادي) */
+    Object.keys(merged).forEach(loc => {
+      const cur = Sim.saved[loc];
+      if (cur && recordTime(merged[loc]) > recordTime(cur)) Sim.saved[loc] = revivePnr(merged[loc]);
+    });
+    Sim.tjqLog = tjq;
     /* سجل المبيعات على مستوى المكتب مش الريكورد: بيتخزن معاهم عشان TJQ يفضل بعد التحميل */
-    localStorage.setItem(RECORD_STORE_KEY, JSON.stringify({ at: Date.now(), records: plain,
-      tjqLog: Array.isArray(Sim.tjqLog) ? Sim.tjqLog.slice() : [] }));
+    localStorage.setItem(RECORD_STORE_KEY, JSON.stringify({ at: Date.now(), records: merged, tjqLog: tjq }));
   } catch (e) { /* المتصفح رافض التخزين — الشغل بيفضل في الذاكرة بس */ }
+}
+
+/* تاب تاني كتب في المخزن: بناخد نسخته للذاكرة، وبنسجّل إن الريكورد المفتوح هنا بقى قديم */
+function applyStoredRecords(raw){
+  let data = null;
+  try { data = JSON.parse(raw || 'null'); } catch (e) { return null; }
+  if (!data || !data.records) return null;
+  let changedOpen = null;
+  Object.keys(data.records).forEach(loc => {
+    const incoming = data.records[loc];
+    const cur = Sim.saved[loc];
+    if (!cur || recordTime(incoming) > recordTime(cur)){
+      Sim.saved[loc] = revivePnr(incoming);
+      if (Sim.pnr && Sim.pnr.locator === loc) changedOpen = loc;
+    }
+  });
+  if (Array.isArray(data.tjqLog)) Sim.tjqLog = mergeTjqLines(Sim.tjqLog, data.tjqLog);
+  return changedOpen;
+}
+if (typeof window !== 'undefined' && window && typeof window.addEventListener === 'function'){
+  window.addEventListener('storage', function(e){
+    try {
+      if (!e || e.key !== RECORD_STORE_KEY) return;
+      const changed = applyStoredRecords(e.newValue);
+      /* الريكورد اللي على الشاشة هنا اتغيّر في تاب تاني: التحذير بيطلع في أول رد بعده */
+      if (changed) Sim.recordChangedElsewhere = changed;
+    } catch (err) { /* ماينفعش يكسر الشاشة */ }
+  });
 }
 function loadRecords(){
   if (typeof localStorage === 'undefined') return 0;
@@ -5431,18 +5523,7 @@ function loadRecords(){
   if (Array.isArray(data.tjqLog)) Sim.tjqLog = data.tjqLog.slice();
   let n = 0;
   Object.keys(data.records).forEach(loc => {
-    try {
-      const p = Object.assign(new PNR(), data.records[loc]);
-      /* التواريخ راجعة كنصوص بعد التخزين: السيجمنتس بتتفك بـ parseDDMMM */
-      (p.segments || []).forEach(sg => {
-        if (typeof sg.dt !== 'string') return;
-        /* التواريخ بترجع ISO من التخزين: بنرجّعها Date عشان العرض يطبع 24DEC مش timestamp */
-        if (/^\d{4}-\d{2}-\d{2}T/.test(sg.dt)){ const iso = new Date(sg.dt); if (!isNaN(iso.getTime())) { sg.dt = iso; return; } }
-        if (typeof parseDDMMM === 'function'){ const d = parseDDMMM(sg.dt); if (d) sg.dt = d; }
-      });
-      if (typeof repairIssuedPax === 'function') repairIssuedPax(p);
-      Sim.saved[loc] = p; n++;
-    } catch (e) {}
+    try { Sim.saved[loc] = revivePnr(data.records[loc]); n++; } catch (e) {}
   });
   return n;
 }
@@ -6157,6 +6238,8 @@ function endTransaction(entry, redisplay){
   Sim.pnr.history.push({entry, at:simNow(), receivedFrom:Sim.pnr.receivedFrom, original, changes});
   /* كل التغييرات اتسجلت في التاريخ: مفيش تغييرات معلقة بعد ER، فتحذير «مش محفوظة» مايطلعش غلط */
   Sim.pnr.changes = [];
+  /* وقت الحفظ: أساس الدمج بين تابين — الريكورد المحفوظ دلوقتي هو الأحدث */
+  Sim.pnr.updatedAt = Date.now();
   Sim.saved[loc] = clonePnr(Sim.pnr);
   if (typeof persistRecords === 'function') persistRecords();
   /* جوه دورة الطابور: العنصر المفتوح بياخد نسخة الحفظ، وإلا التعديل يضيع عند الانتقال */
@@ -7362,6 +7445,12 @@ function ttpOptions(entry){
 function cmdTTP(entry){
   if (!Sim.pnr) return noPnr();
   const P = Sim.pnr;
+  /* تذكرة على ريكورد مش متسجل: الريكورد مالوش locator، فمفيش حاجة بتتحفظ والورقة بتضيع بعد refresh.
+     أماديوس مابيصدرش على ريكورد لسه مفتوح — الحفظ (ER) الأول، وبعده الإصدار. */
+  if (!P.locator)
+    return bad('RESTRICTED - ENTER END TRANSACTION AND RETRY',
+      'الريكورد ده لسه مش متسجل — مفيش locator، يعني مفيش حاجة بتتحفظ. لو صدرت تذكرة دلوقتي هتضيع: ' +
+      'مش هتلاقيها بعد ما تعمل refresh، والريكورد نفسه هيرجع فاضي. سجّل الحجز الأول بـ ER (الحجز بيفضل معروض بعد الحفظ)، وبعدها اصدر التذكرة.');
   const opt = ttpOptions(entry);
   if (opt.error) return opt.error;
   if (!P.tst) return bad('NEED TST', 'مفيش TST على الحجز. لازم تسعّر بـ FXP الأول، وبعدها تصدر بـ TTP.');
@@ -7530,7 +7619,8 @@ function cmdTTP(entry){
   P.ticketComplete = still.length === 0;
   /* رضيع لوحده: مفيش مصدر لنص الرفض، فبنطبع ملاحظة تدريب واضحة فوق النتيجة */
   /* الإصدار بيسجّل المستند على السجل نفسه: النسخة المحفوظة بتتحدّث، فـ IR بعد كده بيرجع سجل مصدَّر مش سجل فاضي */
-  if (P.locator && Sim.saved[P.locator]) Sim.saved[P.locator] = clonePnr(P);
+  if (P.locator && Sim.saved[P.locator] && typeof syncRecord === 'function') syncRecord(P);
+  else if (P.locator && Sim.saved[P.locator]) Sim.saved[P.locator] = clonePnr(P);
   const onlyInfant = P.names.length > 0 && P.names.every(n => String(n.ptc || 'ADT').toUpperCase() === 'INF');
   const issuedNow = targets.map(i => 'P' + i + ' ' + P.issuedPax[i]).join(' / ');
   ev('TTP', { tickets: issuedNow, al: s.al, total: t.total, currency: t.currency });
@@ -7832,6 +7922,15 @@ function cmdFP(entry){
 function runEntry(raw){
   const r = runEntryCore(raw);
   try {
+    /* الريكورد اللي على الشاشة اتغيّر في تاب تاني: نقولها في أول رد، مرة واحدة */
+    if (r && Sim.recordChangedElsewhere && Sim.pnr && Sim.pnr.locator === Sim.recordChangedElsewhere){
+      r.out = 'WARNING - RECORD CHANGED IN ANOTHER TAB - RETRIEVE AGAIN (RT' + Sim.recordChangedElsewhere + ')\n' + (r.out || '');
+      if (r.cls !== 'err') r.cls = 'warn';
+      r.explain = (r.explain ? r.explain + ' ' : '') +
+        'الريكورد اللي على الشاشة ده اتغيّر في تاب تاني في نفس المتصفح، فالنسخة اللي عندك بقت قديمة — ' +
+        'اكتب RT' + Sim.recordChangedElsewhere + ' عشان تشتغل على آخر نسخة.';
+      Sim.recordChangedElsewhere = null;
+    }
     /* المستندات والإجراءات المالية بتتسجل على المكتب لحظة تنفيذها (إصدار · EMD · استرداد · إلغاء)،
        فبتتحفظ فورًا. تعديلات الحجز العادية (اسم/سيجمنت/ملاحظة) لسه محتاجة ER زي أماديوس. */
     const docEntry = /^(TTP|TTM|TRF|TRDC|TTK|TQT|TWD)/.test(String(raw || '').trim().toUpperCase());
@@ -9278,7 +9377,8 @@ function issueExchange(P, ending){
       { text: 'FO ' + P.foLine }
     ]);
     /* المستند الجديد لازم يتخزن في النسخة المحفوظة كمان — من غير كده RT بيرجّع الأصلي */
-    if (P.locator && Sim.saved[P.locator]) Sim.saved[P.locator] = clonePnr(P);
+    if (P.locator && Sim.saved[P.locator] && typeof syncRecord === 'function') syncRecord(P);
+    else if (P.locator && Sim.saved[P.locator]) Sim.saved[P.locator] = clonePnr(P);
     return good(P.display(),
       'التذكرة الجديدة اتصدرت برقم ' + newNum + '. التذكرة القديمة بقت FO، وكوبوناتها E. ' +
       'سطور مستندات المسافرين التانيين فضلت زي ما هي. التحصيل الزيادة: ' + money(nt.currency, nt.total) + '.' +
@@ -9301,7 +9401,8 @@ function issueExchange(P, ending){
     { text: 'FO ' + P.foLine },
     { text: 'FV PAX ' + (P.segments[0] ? P.segments[0].al : old.airline) }
   ];
-  if (P.locator && Sim.saved[P.locator]) Sim.saved[P.locator] = clonePnr(P);
+  if (P.locator && Sim.saved[P.locator] && typeof syncRecord === 'function') syncRecord(P);
+  else if (P.locator && Sim.saved[P.locator]) Sim.saved[P.locator] = clonePnr(P);
   return good(P.display(),
     'التذكرة الجديدة اتصدرت برقم ' + newNum + '. التذكرة القديمة بقت FO، وكوبوناتها كلها E. ' +
     'التحصيل الزيادة: ' + money(nt.currency, nt.total) + '. الإصدار هنا بنهاية ' + ending + ' حسب السوق/الإعداد.' +
@@ -11160,6 +11261,11 @@ function cmdTMI(entry, P){
 /* إصدار التذكرة والـ EMD */
 function cmdTTM(entry, P){
   if (!P.tsms || !P.tsms.length) return bad('NO TSM', 'مفيش خدمة مسعّرة. FXK ثم FWK الأول.');
+  /* نفس قاعدة التذكرة: مستند خدمة على ريكورد مش متسجل بيضيع بعد refresh */
+  if (!P.locator)
+    return bad('RESTRICTED - ENTER END TRANSACTION AND RETRY',
+      'الريكورد ده لسه مش متسجل — مفيش locator، يعني مفيش حاجة بتتحفظ. لو صدرت مستند خدمة (EMD) دلوقتي هيتضيع. ' +
+      'سجّل الحجز الأول بـ ER، وبعدها اصدر الـEMD.');
   /* TTP/TTM: التذكرة والـEMD مع بعض. TTM لوحده بيصدر الـEMD بس. */
   if (/TTP/.test(entry) && !P.ticketed && typeof cmdTTP === 'function'){
     const r = cmdTTP('TTP');
