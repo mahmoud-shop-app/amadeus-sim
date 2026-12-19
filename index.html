@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 177 -->
+<!-- AMADEUS-SIM BUILD 178 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5374,6 +5374,9 @@ function syncRecord(P){
   if (!P || !P.locator || !Sim || !Sim.saved) return;
   if (!Sim.saved[P.locator]) return;
   try { Sim.saved[P.locator] = clonePnr(P); } catch (e) { /* تجاهل */ }
+  /* الحفظ في المتصفح كمان: من غير كده إعادة تحميل الصفحة بترجّع snapshot الـER بس،
+     فالتذاكر وسطور FA/FO وحالة الكوبونات بتضيع والريكورد بيفضل شكله سليم */
+  if (typeof persistRecords === 'function') persistRecords();
 }
 
 function persistRecords(){
@@ -5381,7 +5384,9 @@ function persistRecords(){
   try {
     const plain = {};
     Object.keys(Sim.saved).forEach(loc => { plain[loc] = JSON.parse(JSON.stringify(Sim.saved[loc])); });
-    localStorage.setItem(RECORD_STORE_KEY, JSON.stringify({ at: Date.now(), records: plain }));
+    /* سجل المبيعات على مستوى المكتب مش الريكورد: بيتخزن معاهم عشان TJQ يفضل بعد التحميل */
+    localStorage.setItem(RECORD_STORE_KEY, JSON.stringify({ at: Date.now(), records: plain,
+      tjqLog: Array.isArray(Sim.tjqLog) ? Sim.tjqLog.slice() : [] }));
   } catch (e) { /* المتصفح رافض التخزين — الشغل بيفضل في الذاكرة بس */ }
 }
 function loadRecords(){
@@ -5392,6 +5397,7 @@ function loadRecords(){
   let data = null;
   try { data = JSON.parse(raw); } catch (e) { return 0; }
   if (!data || !data.records) return 0;
+  if (Array.isArray(data.tjqLog)) Sim.tjqLog = data.tjqLog.slice();
   let n = 0;
   Object.keys(data.records).forEach(loc => {
     try {
@@ -9947,6 +9953,8 @@ function processRefund(P, rec, how){
   /* رقم التسلسل ده هو اللي بيتفتح بيه السجل بـ TRF/I-<n> */
   P.refundLog = P.refundLog || [];
   P.refundLog.push({ seq: seq, rec: rec, line: line });
+  /* حالة الكوبونات وسطر FA لازم يتحفظوا على الريكورد — من غير كده RT بيرجّع المستند حيّ (R→O) */
+  if (typeof syncRecord === 'function') syncRecord(P);
   return ok(refundBlock(rec) + '\n\n' + line,
     (how === 'ATC' ? 'ATC نفّذ الاسترداد: ' : 'الاسترداد اتنفّذ: ') +
     'خط FA اتحوّل من ET لـ ER، وكل كوبون بقى R، والاسترداد ظهر في تقرير المبيعات (TJQ). ' +
@@ -9966,6 +9974,7 @@ function processEmdRefund(P, rec){
     (-rec.farePaid).toFixed(2) + '-0.00 0.00 -0.00 ' + AGENT_SIGN + ' ' + (P.locator || '') + ' RFND';
   P.tjq = P.tjq || [];
   P.tjq.push(line);
+  if (typeof syncRecord === 'function') syncRecord(P);
   ev('TRFP', { emd: e.num });
   return ok(refundBlock(rec) + '\n\n' + line,
     'استرداد الـEMD اتنفّذ: المستند ' + e.num + ' بقى RFND، والـTSM بيقول REFUNDED، والإجمالي المرتجع ' +
