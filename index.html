@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 155 -->
+<!-- AMADEUS-SIM BUILD 156 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7072,8 +7072,11 @@ function cmdTTP(entry){
       taxTotal: Math.round(Number(own.fare.taxTotal) * 100) / 100,
       coupons: chosen.length });
     P.issuedPax[paxNum] = tkt;
-    P.tjq.push(tjqSeq() + ' ' + String(tkt).slice(0, 3) + ' ' + String(tkt).slice(4) + ' ' +
-      Number(amount).toFixed(2) + ' ' + AGENT_SIGN + ' ' + (P.locator || '') + ' TKTT');
+    const tkLine = tjqSeq() + ' ' + String(tkt).slice(0, 3) + ' ' + String(tkt).slice(4) + ' ' +
+      Number(amount).toFixed(2) + ' ' + AGENT_SIGN + ' ' + (P.locator || '') + ' TKTT';
+    P.tjq.push(tkLine);
+    Sim.tjqLog = Sim.tjqLog || [];
+    Sim.tjqLog.push(tkLine);
     faLines.push({ text: 'FA ' + (ptc === 'INF' ? 'INF' : 'PAX') + ' ' + tkt + '/ETMS/' + t.currency + amount.toFixed(2) + '/' +
       dateTok + '/' + OFFICE + '/71212' + '\n    ' + '960/S' + segTok + '/P' + paxNum });
   });
@@ -8696,8 +8699,11 @@ function issueExchange(P, ending){
   P.exchangeEnding = ending;
   /* تقرير المبيعات: التبادل بيتسجل بالفرق — موجب تحصيل، سالب استرداد */
   P.tjq = P.tjq || [];
-  P.tjq.push(String(Math.floor(100000 + Math.random() * 899999)) + ' ' + String(newNum).slice(0, 3) + ' ' +
-    String(newNum).slice(4) + ' ' + Number(adc).toFixed(2) + ' ' + AGENT_SIGN + ' ' + (P.locator || '') + ' EXCH');
+  Sim.tjqLog = Sim.tjqLog || [];
+  const exchLine = String(Math.floor(100000 + Math.random() * 899999)) + ' ' + String(newNum).slice(0, 3) + ' ' +
+    String(newNum).slice(4) + ' ' + Number(adc).toFixed(2) + ' ' + AGENT_SIGN + ' ' + (P.locator || '') + ' EXCH';
+  P.tjq.push(exchLine);
+  Sim.tjqLog.push(exchLine);
   /* الـTST اتحوّل لتذكرة فعلًا: مينفعش TTP تاني يصدر تبادل جديد منه */
   if (t) t.exchanged = true;
 
@@ -9565,6 +9571,8 @@ function processRefund(P, rec, how){
     AGENT_SIGN + ' ' + (P.locator || '') + ' RFND';
   P.tjq = P.tjq || [];
   P.tjq.push(line);
+  Sim.tjqLog = Sim.tjqLog || [];
+  Sim.tjqLog.push(line);
   /* رقم التسلسل ده هو اللي بيتفتح بيه السجل بـ TRF/I-<n> */
   P.refundLog = P.refundLog || [];
   P.refundLog.push({ seq: seq, rec: rec, line: line });
@@ -9761,7 +9769,8 @@ function cmdTRDC(entry, P){
 
 function cmdTJQ(entry, P){
   const L = ['TJQ - SALES REPORT'];
-  const lines = (P.tjq && P.tjq.length) ? P.tjq : [];
+  /* تقرير المبيعات سجل مكتب لليوم — مش على الريكورد: بعد ER الريكورد بيتقفل والسجل لازم يفضل */
+  const lines = (Sim.tjqLog && Sim.tjqLog.length) ? Sim.tjqLog : ((P.tjq && P.tjq.length) ? P.tjq : []);
   /* فلتر بالنوع: RFND · EXCH · TKTT */
   const qtc = /QTC-([A-Z]+)/.exec(entry);
   if (qtc){
@@ -11781,8 +11790,8 @@ function runIn(area, command){
     area.screen.scrollTop=area.screen.scrollHeight;
     snapPaneScroll(area);
     if(activeArea===area.key && !area.pane.hidden && !document.activeElement?.closest('dialog'))area.input.focus({preventScroll:true});
-    /* اللوحة بتتفضى مع كل إدخال جديد */
-    if(typeof TEACH_MODE!=='undefined' && TEACH_MODE){const rt0=$('#rec-text');if(rt0)rt0.textContent='';}
+    /* اللوحة بتتفضى مع كل إدخال جديد — دايمًا، حتى لو وضع التدريب مقفول */
+    {const rt0=$('#rec-text');if(rt0)rt0.textContent='';}
     if(res?.explain && typeof TEACH_MODE!=='undefined' && TEACH_MODE){const rt=$('#rec-text');if(rt)rt.textContent=res.explain;}
     updateStatus();
     refreshCommandCursor(area);
