@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 98 -->
+<!-- AMADEUS-SIM BUILD 99 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -3154,6 +3154,9 @@ class PNR {
       }
     });
     if (this.splitLink) L.push(`  * SP ${ddmmm(this.splitLink.at)}/${AGENT_SIGN}SU/${OFFICE}-${this.splitLink.loc}`);
+    /* كود التور والـendorsement بيظهروا على الحجز زي باقي العناصر */
+    if (this.tourCode) L.push('FT ' + this.tourCode);
+    if (this.endorsement) L.push('FE ' + this.endorsement);
     return L.join('\n');
   }
 
@@ -6761,6 +6764,8 @@ function runEntry(raw){
   if (/^SI/.test(entry)) return cmdSI(entry);
   if (/^SS/.test(entry)) return cmdSS(entry);
   if (/^NG\d/.test(entry)) return cmdNG(entry);
+  if (/^FT\s*\*?[A-Z0-9]{4,20}$/.test(entry)) return cmdFT(entry, Sim.pnr);
+  if (/^FE\s+\S/.test(entry)) return cmdFE(entry, Sim.pnr);
   if (/^0\/[A-Z0-9]/.test(entry)) return cmdGroupRename(entry);
   if (/^NM/.test(entry)) return cmdNM(entry);
   if (/^AP/.test(entry)) return cmdAP(entry);
@@ -7529,9 +7534,101 @@ function tstEditBlock(P){
   return L.join('\n');
 }
 
+/* ---------- تسعير المجموعة بإيدك: TTK بالحقول المدمجة ----------
+   المصدر: Service Hub «How to price a group PNR (Cryptic)» — /I الأجرة، /E المكافئ، /X ضريبة،
+   /B fare basis، /A الأمتعة، /V تواريخ الصلاحية على السطر، /L<n>X من غير stopover، /C حساب الأجرة. */
+function groupTstBlock(P, t){
+  const L = [];
+  L.push(String(t.number || 'TST00001').padEnd(9) + AGENT_SIGN + '/SU ' + (t.created || ddmmm(simNow())) + ' I 0 LD ' + (t.lastTkt || lastTktDate()) + '  OD ' + (t.od || ''));
+  const cur = t.currency || 'EGP';
+  if (t.gBase != null) L.push('FARE    I ' + cur + ' ' + Number(t.gBase).toFixed(2).padStart(10));
+  if (t.gEq != null) L.push('EQUIV   E ' + cur + ' ' + Number(t.gEq).toFixed(2).padStart(10));
+  const taxes = t.gTaxes || [];
+  if (taxes.length){
+    L.push('TOTALTAX  ' + cur + ' ' + taxes.reduce((a, x) => a + x.amount, 0).toFixed(2).padStart(9) + '  ' +
+      taxes.map(x => x.amount.toFixed(2) + '-' + x.code).join('  '));
+  }
+  const total = (t.gBase || 0) + taxes.reduce((a, x) => a + x.amount, 0);
+  if (t.gBase != null) L.push('TOTAL   ' + cur + ' ' + total.toFixed(2).padStart(10));
+  if (t.gBasis) L.push('/B  ' + t.gBasis + (t.gBag ? '  /A ' + t.gBag : ''));
+  const vLines = Object.keys(t.gVal || {});
+  if (vLines.length) L.push('/V  ' + vLines.map(n => 'L' + n + ' ' + t.gVal[n]).join('  '));
+  const nLines = Object.keys(t.gNoStop || {});
+  if (nLines.length) L.push('/L  ' + nLines.map(n => 'L' + n + 'X').join(' '));
+  if (t.gFC) L.push('/FC ' + t.gFC);
+  if (t.fopT) L.push('FP  ' + t.fopT);
+  if (t.fv) L.push('FV  ' + t.fv);
+  if (t.fm != null) L.push('FM  ' + t.fm);
+  if (t.endorsement) L.push('FE  ' + t.endorsement);
+  if (P.tourCode) L.push('FT  ' + P.tourCode);
+  return L.join('\n');
+}
+
+function groupTstEntry(entry, P){
+  const t = P.tst;
+  if (!/^TTK\//.test(entry)) return null;
+  const body = entry.replace(/^TTK\//, '');
+  /* /CSTO نصه فيه / جوه، فبيتاخد كله قبل التقسيم */
+  const csto = /^CSTO (.+)$/.exec(body);
+  if (csto){
+    const fc = csto[1].trim();
+    /* البناء لازم ينتهي بـ END وفيه مقاطع — وإلا يترفض ومش بيتخزن */
+    if (!/ END$/.test(fc) || fc.length < 10 || !/ /.test(fc))
+      return bad('INVALID FORMAT', 'حساب الأجرة لازم ينتهي بـ END وفيه مقاطع. مثال: TTK/CSTO SK GVA M/IT SK X/CPH SK STO M/IT END');
+    t.gFC = fc;
+    t.groupPriced = true;
+    ev('TTK', { group: true });
+    return ok(groupTstBlock(P, t), 'حساب الأجرة اتعدّل. البناء لازم يفضل سليم — لو مش سليم بيترفض ومش بيتخزن.');
+  }
+  const toks = body.split('/').filter(Boolean);
+  if (!toks.length) return bad('INVALID FORMAT', 'TTK/I<مبلغ><عملة> · /E<مكافئ> · /X<مبلغ><كود> · /B<basis> · /A<أمتعة> · /L<n>/V<من><إلى> · /L<n>X · /C<حساب الأجرة>');
+  let touched = false;
+  for (let i = 0; i < toks.length; i++){
+    const tok = toks[i];
+    let m;
+    if ((m = /^I([A-Z]{3})([\d.]+)$/.exec(tok))){ t.currency = m[1]; t.gBase = Number(m[2]); touched = true; }
+    else if ((m = /^I([\d.]+)$/.exec(tok))){ t.gBase = Number(m[1]); touched = true; }
+    else if ((m = /^E([\d.]+)$/.exec(tok))){ t.gEq = Number(m[1]); touched = true; }
+    else if ((m = /^X([\d.]+)([A-Z]{2})$/.exec(tok))){
+      (t.gTaxes || (t.gTaxes = [])).push({ code: m[2], amount: Number(m[1]) }); touched = true;
+    }
+    else if ((m = /^B([A-Z0-9]{3,})$/.exec(tok))){ t.gBasis = m[1]; touched = true; }
+    else if ((m = /^A(\d+)([A-Z]{2})$/.exec(tok))){ t.gBag = m[1] + m[2]; touched = true; }
+    else if ((m = /^L(\d+(?:-\d+)?)X$/.exec(tok))){ (t.gNoStop || (t.gNoStop = {}))[m[1]] = true; touched = true; }
+    else if ((m = /^L(\d+(?:-\d+)?)$/.exec(tok))){
+      const line = m[1], next = toks[i + 1] || '';
+      let v;
+      if ((v = /^V(\d{2}[A-Z]{3})(\d{2}[A-Z]{3})$/.exec(next))){ (t.gVal || (t.gVal = {}))[line] = v[1] + ' ' + v[2]; i++; touched = true; }
+      else if (/^X$/.test(next)){ (t.gNoStop || (t.gNoStop = {}))[line] = true; i++; touched = true; }
+      else return bad('INVALID FORMAT', 'بعد /L' + line + ' لازم /V<من><إلى> زي /L1/V09JAN09JAN، أو /L' + line + 'Xx لما يكون من غير stopover.');
+    }
+    else if ((m = /^CSTO (.+)$/.exec(tok))){
+      /* تعديل حساب الأجرة: لازم يبدأ بمدينة وينتهي بـ END، وإلا يترفض مش يتخزن */
+      const fc = m[1].trim();
+      if (!/^[A-Z]{3} /.test(fc) || !/ END$/.test(fc))
+        return bad('INVALID FORMAT', 'حساب الأجرة لازم يبدأ بمدينة (3 حروف) وينتهي بـ END. مثال: CSTO SK GVA M/IT SK X/CPH SK STO M/IT END');
+      t.gFC = fc; touched = true;
+    }
+    else if (/^CBUILD$/.test(tok)){
+      const segs = (P.segments || []).filter(sg => !sg.arnk);
+      t.gFC = segs.map(sg => sg.org + ' ' + sg.al + ' ' + sg.dst + ' M').join(' ') + ' END';
+      touched = true;
+    }
+    else if ((m = /^C(.+)$/.exec(tok))){ t.gFC = m[1].trim(); touched = true; }
+    else return bad('INVALID FORMAT', 'حقل TTK مش معروف: ' + tok + '. الحقول: I · E · X · B · A · L<n>/V · L<n>X · C');
+  }
+  if (!touched) return bad('INVALID FORMAT', 'مفيش حقل اتعدّل.');
+  t.groupPriced = true;
+  ev('TTK', { group: true });
+  return ok(groupTstBlock(P, t),
+    'الـTST ده اتسعّر بإيدك — مفيش تسعير أوتوماتيك للمجموعات. الأجرة في /I، والضرايب في /X، والـfare basis في /B، وتواريخ الصلاحية على السطر في /V. ' +
+    'راجع الأرقام على TST قبل ما تقفل الترانزاكشن.');
+}
+
 function cmdTTK(entry, P){
   if (!P.tst) return bad('NO TST', 'مفيش TST. لازم تسعّر الأول (FXP) قبل تعديل الـ TST.');
   const t = P.tst;
+  if (P.groupName){ const g = groupTstEntry(entry, P); if (g) return g; }
   if (/^TTK\/EXCH/.test(entry)){
     if (t.mode === 'M' || t.mode === 'R')
       return bad('TST ALREADY AN EXCHANGE TST', 'الـ TST ده متحوّل لتذكرة تبادل بالفعل. كمّل بالخطوات اللي بعده (FPO / FO / TTP).');
@@ -7575,6 +7672,26 @@ function cmdTTK(entry, P){
     return ok(tstEditBlock(P));
   }
   return bad('INVALID FORMAT', 'صيغ TTK: TTK/EXCH · TTK/V<DDMMM> · TTK/O[ amount code] · TTK/X amount code[/T total] · TTK/T amount');
+}
+
+/* FT — كود التور على الحجز، وFE — الـendorsement */
+function cmdFT(entry, P){
+  if (!P) return noPnr();
+  const m = /^FT\s*(\*?[A-Z0-9]{4,20})$/.exec(entry);
+  if (!m) return bad('INVALID FORMAT', 'FT<كود التور> — مثال: FT *SXXXXXX4567');
+  P.tourCode = m[1];
+  P.logChange('FT', m[1]);
+  return ok(P.display(), 'كود التور اتسجل على الحجز. في حجز المجموعة ده اللي بيربط الأجرة بالاتفاق مع شركة الطيران.');
+}
+
+function cmdFE(entry, P){
+  if (!P) return noPnr();
+  const m = /^FE\s+(.+)$/.exec(entry);
+  if (!m) return bad('INVALID FORMAT', 'FE <نص الـendorsement> — مثال: FE VALID AS SHOWN ONLY/NON REF');
+  P.endorsement = m[1].trim();
+  if (P.tst) P.tst.endorsement = P.endorsement;
+  P.logChange('FE', P.endorsement);
+  return ok(P.display(), 'الـendorsement اتسجل على الحجز وعلى الـTST — ده النص اللي بيحدد شروط استخدام التذكرة.');
 }
 
 function cmdTTE(entry, P){
