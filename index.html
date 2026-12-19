@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 167 -->
+<!-- AMADEUS-SIM BUILD 168 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -10709,6 +10709,8 @@ function cmdTTM(entry, P){
     t.issued = true;
     t.emd = num;
     P.emds.push({ n: P.emds.length + 1, num: num, tsm: t });
+    /* الـEMD بيتسجل في النسخة المحفوظة زي التذكرة — من غيره IG/RT بيضيّعوه */
+    if (typeof syncRecord === 'function') syncRecord(P);
     /* الـEMD عنصر في الحجز برقمه، عشان يتشاف ويتلغي بـ TRDC/L<n> */
     P.extraLines = P.extraLines || [];
     if (!P.extraLines.some(x => String(x.text || '').indexOf(num) >= 0))
