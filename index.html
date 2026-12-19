@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 120 -->
+<!-- AMADEUS-SIM BUILD 121 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6081,7 +6081,8 @@ function cmdRTSVC(entry){
   let s;
   if (m[1]){
     const n = parseInt(m[1], 10);
-    s = (typeof segByElement === 'function' ? segByElement(Sim.pnr, n) : null) || Sim.pnr.segments[n - 1];
+    /* رقم العنصر لازم يكون سيجمنت فعلاً: الرقم اللي على اسم أو ملاحظة مش سيجمنت */
+    s = (typeof segByElement === 'function') ? segByElement(Sim.pnr, n) : Sim.pnr.segments[n - 1];
     if (!s) return bad('SEGMENT DOES NOT EXIST', 'مفيش سيجمنت بالرقم ده في الحجز. الأرقام هي نفس أرقام RT.');
   } else {
     s = Sim.pnr.segments[0];
@@ -6091,13 +6092,14 @@ function cmdRTSVC(entry){
   const out = [
     ' * AMADEUS FLIGHT INFO *',
     '   ' + s.al + ' ' + s.flt + '  ' + s.cls + '  ' + s.org + s.dst + '    ' + (s.eqp || '') + '           0',
-    'MEMBER OF ' + (s.al === 'MS' ? 'STAR ALLIANCE' : 'THE AIRLINE ALLIANCE'),
-    'DEPARTS TERMINAL ' + (s.term ? s.term.d : '-'),
-    'ARRIVES TERMINAL ' + (s.term ? s.term.a : '-'),
-    '  9/ NON-SMOKING',
-    'CO2/PAX 129.83 KG ECO - SOURCE:ICAO CARBON EMISSIONS CALC'
-  ].join('\n');
-  return ok(out, 'دي معلومات الرحلة اللي بتبعت من شركة الطيران (' + alName + '): التيرمنال، الوجبة، المعدات. المحتوى بيختلف من شركة لشركة.');
+    'MEMBER OF ' + (s.al === 'MS' ? 'STAR ALLIANCE' : 'THE AIRLINE ALLIANCE')
+  ];
+  /* التيرمنال بييجي من الشركة؛ لو مش معرف على السيجمنت ده السطر مابيتطبعش أصلاً (مفيش undefined) */
+  if (s.term && s.term.d) out.push('DEPARTS TERMINAL ' + s.term.d);
+  if (s.term && s.term.a) out.push('ARRIVES TERMINAL ' + s.term.a);
+  out.push('  9/ NON-SMOKING', 'CO2/PAX 129.83 KG ECO - SOURCE:ICAO CARBON EMISSIONS CALC');
+  const text = out.join('\n');
+  return ok(text, 'دي معلومات الرحلة اللي بتبعت من شركة الطيران (' + alName + '): التيرمنال، الوجبة، المعدات. المحتوى بيختلف من شركة لشركة، والسيجمنت اللي الشركة مابتبعتش عنه تيرمنال بيطلع من غير سطر التيرمنال.');
 }
 
 /* ---------------- HE ---------------- */
@@ -8566,8 +8568,24 @@ function emdRefundRecord(P, e){
   };
 }
 
+/* الاختيارات المسموحة بعد رقم المستند في TRF — أي حاجة تانية ترفض،
+   عشان غلطة في الصيغة ماتبقاش استرداد كامل من غير ما الوكيل يقصد */
+function trfBadSelector(raw){
+  let rest = String(raw || '').trim();
+  rest = rest.replace(/^\d{3}-?\d{10}/, '').trim();
+  if (!rest) return null;
+  if (!rest.startsWith('/')) return rest;
+  const toks = rest.match(/\/[A-Za-z0-9.]+/g) || [];
+  const okTok = t => /^\/(P\d+|L\d+|C\d+|CP[\d.]+[AP]?|ATC|FULL|TAX|EMD|INV|WA[A-Z0-9]*)$/.test(t);
+  const badTok = toks.find(t => !okTok(t));
+  return badTok || null;
+}
 function cmdTRF(entry, P){
   const raw = entry.replace(/^TRF/, '');
+  const badSel = trfBadSelector(raw);
+  if (badSel) return bad('INVALID FORMAT',
+    'الاختيارات المسموحة بعد رقم المستند: /P<مسافر> /L<سطر FA> /C<كوبون> /CP<غرامة> /FULL /TAX /ATC /ATC/INV /EMD /WA<كود>. ' +
+    'اللي كتبته (' + badSel + ') مش منها — ومفيش استرداد اتعمل. لكوبون واحد: TRF<رقم التذكرة>/C1.');
   /* اختيار EMD: TRF<رقم الـEMD> · TRF/L<سطر الـEMD> · TRF/EMD */
   const emdWant = /\/EMD/.test(raw);
   const bare = /^\s*(\d{3}-?\d{10})\s*(\/.*)?$/.exec(raw);
