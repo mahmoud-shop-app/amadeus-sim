@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 150 -->
+<!-- AMADEUS-SIM BUILD 151 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -8611,8 +8611,11 @@ function issueExchange(P, ending){
      قبل كده كان بياخد كوبونات المستند القديم فيطلع المستند الجديد بكوبون واحد. */
   /* كوبون لكل سيجمنت في الرحلة الحالية؛ والكوبون المسترد بيتشال من المستند الجديد */
   const segsAllNow = P.segments.filter(sg => !sg.arnk);
+  /* الكوبون المسترد مايرجعش حيّ في المستند الجديد: سيجمنته بيتشال من المستند. */
+  const refundedCpns = new Set(oldCouponsAll.map((c, i) => (c && c.status === 'R') ? i : -1).filter(i => i >= 0));
   const liveSegs = (oldCouponsAll.length === segsAllNow.length && liveIdxAll.every(i => segsAllNow[i]))
-    ? liveIdxAll.map(i => segsAllNow[i]) : segsAllNow;
+    ? liveIdxAll.map(i => segsAllNow[i])
+    : segsAllNow.filter((sg, i) => !refundedCpns.has(i));
   const nt = {
     num: newNum, airline: old.airline,
     coupons: liveSegs.map((s, i) => {
@@ -9120,7 +9123,10 @@ function refundRecord(P, tk, opts){
     issued: tk.issued, doc: tk.num, cpns: selList ? selList.length : tk.coupons.length,
     coupon: opts.coupon != null ? opts.coupon : null,
     couponList: selList,
-    farePaid: sumOf(baseShares), fareUsed: 0,
+    /* الأجرة المدفوعة على المستند = أنصبة الأجرة + غرامة التبادل اللي اندفعت جوّه التذكرة،
+       عشان الاسترداد يبدأ من قيمة المستند كاملة (17,002) مش من أجرة الـTST (15,002). */
+    farePaid: Math.round((sumOf(baseShares) + ((P.docPenalty && P.docPenalty[normalizeTicketNumber(tk.num)]) || 0)) * 100) / 100,
+    fareUsed: 0,
     taxRefund: sumOf(taxShares), penalty: 0,
     commission: 0, fop: tk.fop, currency: cur, atc: !!opts.atc,
     taxes: tk.taxes.map(t => {
