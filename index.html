@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 202 -->
+<!-- AMADEUS-SIM BUILD 203 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -979,6 +979,26 @@ html,body{overflow-x:hidden}
   #rail .rico{width:30px !important;min-height:30px;padding:0 !important}
   #rail .rico .ri{font-size:15px}
 }
+
+/* ===== BUILD 203: بانل الأمثلة الجاهزة ===== */
+#tpl-panel{border:0;border-radius:8px;padding:0;width:min(600px,94vw);max-height:82vh;background:#fff;color:#1b2430;box-shadow:0 18px 60px rgba(0,0,0,.35)}
+#tpl-panel::backdrop{background:rgba(12,18,24,.45)}
+#tpl-head{background:#243040;color:#fff;padding:12px 14px;display:flex;align-items:flex-start;gap:10px}
+#tpl-head h1{font-size:15px;margin:0 0 4px}
+#tpl-head p{font-size:11.5px;margin:0;color:#c8d2dc}
+#tpl-close{margin-left:auto;background:transparent;border:0;color:#fff;font-size:20px;line-height:1;cursor:pointer}
+#tpl-list{padding:6px 10px;overflow:auto;max-height:58vh}
+.tpl-row{display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid #e6eaef;font:12px/1.3 ui-monospace,monospace}
+.tpl-row .tpl-n{font-weight:700;min-width:52px}
+.tpl-row .tpl-t{flex:1 1 auto;color:#41505f;font-family:system-ui,sans-serif;direction:rtl;text-align:right}
+.tpl-row .tpl-l{color:#7b8794;min-width:58px;text-align:center;letter-spacing:.5px}
+.tpl-row .tpl-w{color:#b06a00;font-size:10px;min-width:34px;text-align:center}
+.tpl-row button{font:10.5px ui-monospace,monospace;padding:3px 9px;border:1px solid #c3cbd4;background:#f4f7fa;border-radius:4px;cursor:pointer;white-space:nowrap}
+.tpl-row button:hover{background:#e8eef5}
+.tpl-row.missing{opacity:.45}
+#tpl-foot{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid #e6eaef}
+#tpl-note{flex:1 1 auto;font-size:11px;color:#6b7784;direction:rtl;text-align:right}
+#tpl-foot button{font:11.5px ui-monospace,monospace;padding:4px 9px;border:1px solid #c3cbd4;background:#f4f7fa;border-radius:4px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -1144,8 +1164,24 @@ html,body{overflow-x:hidden}
     <button class="rico" type="button" id="catalog-open" title="Help" aria-label="Help"><span class="ri">?</span></button>
     <button class="rico" type="button" title="Quality Monitor" aria-label="Quality Monitor"><span class="ri">&#10003;</span></button>
     <button class="rico" type="button" title="Smart Flows" aria-label="Smart Flows"><span class="ri">&#9654;</span></button>
+    <button class="rico" type="button" id="tpl-open" title="أمثلة جاهزة للتدريب" aria-label="أمثلة جاهزة للتدريب"><span class="ri">&#9776;</span></button>
   </div>
 </div>
+
+<dialog id="tpl-panel" aria-labelledby="tpl-title">
+  <header id="tpl-head">
+    <div>
+      <h1 id="tpl-title">أمثلة جاهزة للتدريب</h1>
+      <p>بيانات وهمية — مش حجوزات حقيقية. أي تعديل بيبقى على نسخة، والأصل ما بيتغيّرش.</p>
+    </div>
+    <button type="button" id="tpl-close" aria-label="إغلاق">×</button>
+  </header>
+  <div id="tpl-list"></div>
+  <footer id="tpl-foot">
+    <span id="tpl-note"></span>
+    <button type="button" id="tpl-reset-all">رجّع كل الأمثلة</button>
+  </footer>
+</dialog>
 
 <dialog id="entry-catalog" aria-labelledby="entry-catalog-title">
   <header class="catalog-header">
@@ -5476,6 +5512,7 @@ function syncRecord(P){
 }
 
 function persistRecords(){
+  if (typeof window !== 'undefined' && window.__tplNoPersist) return;
   if (typeof localStorage === 'undefined' || !Sim || !Sim.saved) return;
   try {
     const mine = {};
@@ -6419,6 +6456,8 @@ function repairIssuedPax(P){
 }
 
 function readSavedPnr(loc){
+  /* أمثلة التدريب: أول RT بينشئ نسخة شغل من الأصل — التمبلت نفسه ما بيتلمسش */
+  if (!Sim.saved[loc] && typeof seedTemplateRecord === 'function') { try { seedTemplateRecord(loc); } catch (e) {} }
   const p = Sim.saved[loc];
   if (!p) return bad('NO PNR FOUND FOR ', 'No matching record locator in the simulator.');
   Sim.pnr = clonePnr(p);
@@ -13578,6 +13617,206 @@ function demoBoot(){
   setActive('A');
 }
 
+/* ================= BUILD 203: مكتبة أمثلة جاهزة للتدريب =================
+   كل مثال بيتولد من تسلسل أوامر حقيقي على المحاكي نفسه، وبيتخزن في مفتاح
+   مستقل عن مخزن شغل المتدرب. أول RT على locator مثال بينشئ نسخة شغل،
+   والتعديلات كلها على النسخة — الأصل ما بيتغيّرش. */
+const TEMPLATE_STORE_KEY = 'amadeus-sim-templates-v1';
+const TEMPLATE_VERSION = 3;
+let PNR_TEMPLATE_MAP = {};
+
+function templateDate(n){
+  const b = (typeof simNow === 'function') ? simNow() : new Date();
+  return ddmmm(new Date(b.getTime() + n * 864e5)).toUpperCase();
+}
+const TPL_AP = 'AP CAI 02 2345 6789 - NILE GATE TRAVEL - A';
+
+const PNR_TEMPLATES = [
+  { locator:'K7M2QA', name:'Test 1', typeAr:'ذهاب فقط مباشر',
+    seq:['AN'+templateDate(7)+'CAILHR','SS1Y1','NM1ELSAYED/OMAR MR',TPL_AP,'APE OMAR.ELSAYED//EXAMPLE.COM','APM +201000000011','TKOK','RF PAX','FXP','ER','TTP','ER'] },
+  { locator:'R3T8HB', name:'Test 2', typeAr:'ذهاب وعودة',
+    seq:['AN'+templateDate(10)+'CAILHR','SS1Y1','AN'+templateDate(17)+'LHRCAI','SS1Y1','NM1FATHY/NOUR MS',TPL_AP,'APM +201000000012','TKOK','RF PAX','FXP','ER','TTP','ER'] },
+  { locator:'N5X2JC', name:'Test 3', typeAr:'ترانزيت — محطة واحدة',
+    seq:['AN'+templateDate(12)+'CAIIST','SS1Y1','AN'+templateDate(12)+'ISTLHR','SS1Y1','NM1HASSAN/YARA MS',TPL_AP,'APM +201000000013','TKOK','RF PAX','FXP','ER','TTP','ER'] },
+  { locator:'Q8L4KD', name:'Test 4', typeAr:'كود شير',
+    seq:['AN'+templateDate(9)+'CAILHR','SS1Y3','NM1MANSOUR/KHALED MR',TPL_AP,'APM +201000000014','TKOK','RF PAX','FXP','ER','TTP','ER'],
+    post:P => { const s=P.segments[0]; if (s) s.cs='MS'; P.ssrs.push({text:'OSI YY CS BA400 OPERATED BY MS777/S2'}); } },
+  { locator:'B2W7ME', name:'Test 5', typeAr:'دولي',
+    seq:['AN'+templateDate(15)+'CAICDG','SS1Y1','NM1SALEM/DINA MS',TPL_AP,'APE DINA.SALEM//EXAMPLE.COM','APM +201000000015','TKOK','RF PAX','FXP','ER','TTP','ER'] },
+  { locator:'H6P3NF', name:'Test 6', typeAr:'داخلي',
+    seq:['AN'+templateDate(6)+'CAIHRG','SS1Y1','NM1GABER/TAREK MR',TPL_AP,'APM +201000000016','TKOK','RF PAX','FXP','ER','TTP','ER'] },
+  { locator:'Z4C9RG', name:'Test 7', typeAr:'flown — كل الكوبونات مستخدمة',
+    seq:['AN'+templateDate(-25)+'CAILHR','SS1Y1','AN'+templateDate(-18)+'LHRCAI','SS1Y1','NM1AZIZ/HALA MS',TPL_AP,'APM +201000000017','TKOK','RF PAX','FXP','ER','TTP','ER'],
+    post:P => {
+      const b=(typeof simNow==='function')?simNow():new Date();
+      const segs=P.segments.filter(s=>!s.arnk);
+      if (segs[0]) segs[0].dt=new Date(b.getTime()-25*864e5);
+      if (segs[1]) segs[1].dt=new Date(b.getTime()-18*864e5);
+      (P.tickets||[]).forEach(t => { const n=(t.segs||[]).length||segs.length; const list=Array(n).fill('F'); setDocCoupons(P, t.num, list);
+        if (P.eticket && P.eticket.coupons) P.eticket.coupons.forEach((c,i) => { if (list[i]) c.status = list[i]; }); });
+    } },
+  { locator:'T7D5SH', name:'Test 8', typeAr:'partially used — الذهاب مستخدم',
+    seq:['AN'+templateDate(-12)+'CAILHR','SS1Y1','AN'+templateDate(9)+'LHRCAI','SS1Y1','NM1RAGAB/SAMIR MR',TPL_AP,'APM +201000000018','TKOK','RF PAX','FXP','ER','TTP','ER'],
+    post:P => {
+      const b=(typeof simNow==='function')?simNow():new Date();
+      const segs=P.segments.filter(s=>!s.arnk);
+      if (segs[0]) segs[0].dt=new Date(b.getTime()-12*864e5);
+      if (segs[1]) segs[1].dt=new Date(b.getTime()+9*864e5);
+      (P.tickets||[]).forEach(t => { const n=(t.segs||[]).length||segs.length; const list=Array(n).fill('O'); list[0]='F'; setDocCoupons(P, t.num, list);
+        if (P.eticket && P.eticket.coupons) P.eticket.coupons.forEach((c,i) => { if (list[i]) c.status = list[i]; }); });
+    } },
+  { locator:'M3F8UJ', name:'Test 9', typeAr:'refunded',
+    seq:['AN'+templateDate(20)+'CAILHR','SS1M1','NM1OMAR/LAILA MS',TPL_AP,'APM +201000000019','TKOK','RF PAX','FXP','ER','TTP','ER',
+         () => 'TRF' + ((Sim.pnr.tickets[0]||{}).num || ''), 'TRFP', 'ER'] },
+  { locator:'Y9G2VK', name:'Test 10', typeAr:'voided',
+    seq:['AN'+templateDate(21)+'CAILHR','SS1Y1','NM1SHEHATA/AMR MR',TPL_AP,'APM +201000000020','TKOK','RF PAX','FXP','ER','TTP','ER',
+         () => 'TRDC' + ((Sim.pnr.tickets[0]||{}).num || ''), 'ER'] }
+];
+
+/* بيبني الأمثلة مرة واحدة في جلسة مؤقتة — مش بيلمس شغل المتدرب ولا بيحفظ حاجة */
+function buildPnrTemplates(){
+  const out = {};
+  const area = (typeof AREAS !== 'undefined' && AREAS.A) ? AREAS.A : null;
+  if (!area) return out;
+  const prevSim = Sim, prevSession = area.session;
+  const scratch = new Session();
+  area.session = scratch;
+  Sim = scratch;
+  window.__tplNoPersist = true;
+  try {
+    for (const spec of PNR_TEMPLATES){
+      try {
+        Sim.reset();
+        for (const step of spec.seq){
+          let cmd = step;
+          try { if (typeof step === 'function') cmd = step(); } catch (e) { continue; }
+          if (!cmd) continue;
+          try { runEntry(cmd); } catch (e) { }
+        }
+        if (spec.post){
+          try { spec.post(Sim.pnr); runEntry('ER'); } catch (e) { }
+        }
+        const gen = Sim.pnr && Sim.pnr.locator;
+        if (gen && Sim.saved[gen]){
+          const rec = Sim.saved[gen];
+          delete Sim.saved[gen];
+          rec.locator = spec.locator;
+          out[spec.locator] = JSON.parse(JSON.stringify(rec));
+        }
+      } catch (e) { }
+    }
+  } finally {
+    window.__tplNoPersist = false;
+    area.session = prevSession;
+    Sim = prevSim;
+  }
+  return out;
+}
+
+function loadPnrTemplates(){
+  try {
+    const raw = localStorage.getItem(TEMPLATE_STORE_KEY);
+    if (raw){
+      const d = JSON.parse(raw);
+      if (d && d.version === TEMPLATE_VERSION && d.records && Object.keys(d.records).length) return d.records;
+    }
+  } catch (e) { }
+  const recs = buildPnrTemplates();
+  try { localStorage.setItem(TEMPLATE_STORE_KEY, JSON.stringify({ at: Date.now(), version: TEMPLATE_VERSION, records: recs })); } catch (e) { }
+  /* الأمثلة اتغيرت: نسخ الشغل القديمة بقت على تمبلت قديم — تتشال عشان أول RT يبنيها من الأصل الجديد */
+  try { PNR_TEMPLATES.forEach(spec => dropStoredRecord(spec.locator)); } catch (e) { }
+  return recs;
+}
+
+/* نسخة الشغل: أول RT على مثال بينشئها من الأصل */
+function seedTemplateRecord(loc){
+  const t = PNR_TEMPLATE_MAP[loc];
+  if (!t) return false;
+  const copy = revivePnr(JSON.parse(JSON.stringify(t)));
+  copy.locator = loc;
+  Sim.saved[loc] = copy;
+  if (typeof persistRecords === 'function') persistRecords();
+  return true;
+}
+
+function dropStoredRecord(loc){
+  try {
+    const raw = localStorage.getItem(RECORD_STORE_KEY);
+    if (!raw) return;
+    const d = JSON.parse(raw);
+    if (d && d.records && d.records[loc]){
+      delete d.records[loc];
+      d.at = Date.now();
+      localStorage.setItem(RECORD_STORE_KEY, JSON.stringify(d));
+    }
+  } catch (e) { }
+}
+
+/* رجّع الأصل: امسح نسخة الشغل من الذاكرة ومن المخزن — الأصل نفسه زي ما هو */
+function resetTemplateRecord(loc){
+  delete Sim.saved[loc];
+  dropStoredRecord(loc);
+  if (Sim.pnr && Sim.pnr.locator === loc){ Sim.pnr = new PNR(); Sim.lastLocator = null; }
+  return true;
+}
+
+function resetAllTemplates(){
+  PNR_TEMPLATES.forEach(spec => { try { resetTemplateRecord(spec.locator); } catch (e) { } });
+  renderTemplateList();
+  const note = document.getElementById('tpl-note');
+  if (note) note.textContent = 'كل الأمثلة رجعت لأصلها.';
+}
+
+function retrieveTemplate(loc){
+  const dlg = document.getElementById('tpl-panel');
+  if (dlg && dlg.open) dlg.close();
+  const a = (typeof AREAS !== 'undefined') ? (AREAS[activeArea] || AREAS.A) : null;
+  if (!a || !a.input) return;
+  a.input.value = 'RT' + loc;
+  if (typeof submit === 'function') submit(a, true);
+}
+
+function renderTemplateList(){
+  const box = document.getElementById('tpl-list');
+  if (!box) return;
+  box.innerHTML = '';
+  PNR_TEMPLATES.forEach(spec => {
+    const hasTemplate = !!PNR_TEMPLATE_MAP[spec.locator];
+    const hasCopy = !!(Sim.saved && Sim.saved[spec.locator]);
+    const row = document.createElement('div');
+    row.className = 'tpl-row' + (hasTemplate ? '' : ' missing');
+    const n = document.createElement('span'); n.className='tpl-n'; n.textContent = spec.name;
+    const t = document.createElement('span'); t.className='tpl-t'; t.textContent = spec.typeAr;
+    const l = document.createElement('span'); l.className='tpl-l'; l.textContent = spec.locator;
+    const w = document.createElement('span'); w.className='tpl-w'; w.textContent = hasCopy ? 'نسخة' : '';
+    const bOpen = document.createElement('button'); bOpen.type='button'; bOpen.textContent='افتح';
+    bOpen.onclick = () => retrieveTemplate(spec.locator);
+    const bReset = document.createElement('button'); bReset.type='button'; bReset.textContent='رجّع الأصل';
+    bReset.onclick = () => { resetTemplateRecord(spec.locator); retrieveTemplate(spec.locator); };
+    row.appendChild(n); row.appendChild(t); row.appendChild(l); row.appendChild(w);
+    row.appendChild(bOpen); row.appendChild(bReset);
+    box.appendChild(row);
+  });
+  const note = document.getElementById('tpl-note');
+  if (note) note.textContent = PNR_TEMPLATES.length + ' مثال · دوس «افتح» عشان ترجع الريكورد على الشاشة';
+}
+
+function openTemplates(){
+  const dlg = document.getElementById('tpl-panel');
+  if (!dlg) return;
+  renderTemplateList();
+  if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open','');
+}
+
+function wireTemplates(){
+  const open = document.getElementById('tpl-open');
+  if (open) open.addEventListener('click', openTemplates);
+  const close = document.getElementById('tpl-close');
+  if (close) close.addEventListener('click', () => { const d = document.getElementById('tpl-panel'); if (d && d.open) d.close(); });
+  const all = document.getElementById('tpl-reset-all');
+  if (all) all.addEventListener('click', resetAllTemplates);
+}
+
 /* ---------------- boot ---------------- */
 (function boot(){
   ['A','B','C','D'].forEach(initArea);
@@ -13654,6 +13893,8 @@ function demoBoot(){
     setActive('A');
   }
   /* ريكوردات الجلسات السابقة: بترجع من المتصفح الأول، والريكورد التجريبي بيتكتب بس لو مفيش حاجة محفوظة */
+  try { PNR_TEMPLATE_MAP = loadPnrTemplates(); } catch (e) { PNR_TEMPLATE_MAP = {}; }
+  try { wireTemplates(); } catch (e) { }
   let restored = 0;
   try {
     if (typeof loadRecords === 'function'){
