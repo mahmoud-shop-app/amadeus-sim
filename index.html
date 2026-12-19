@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 184 -->
+<!-- AMADEUS-SIM BUILD 185 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6177,6 +6177,8 @@ function cmdET(entry){ return endTransaction(entry, false); }
 /* ---------------- RT : استرجاع ---------------- */
 function cmdRT(entry){
   if (entry === 'RTTN') return cmdRTTN();
+  /* RTSTR: طلبات الكراسي — الإشارة SEE RTSTR على سطر SSR بتشاور عليه */
+  if (/^RTSTR(\/\S+)?$/.test(entry) && typeof cmdRTSTR === 'function') return cmdRTSTR(entry);
   /* RTW: عرض الأسماء وخط السفر — إدخال موثّق على صفحة حجز المجموعة */
   if (entry === 'RTW'){
     if (!Sim.pnr || (!Sim.pnr.names.length && !Sim.pnr.segments.length && !Sim.pnr.groupName))
@@ -10673,6 +10675,25 @@ function practiceSeatEntry(entry,p){
   return ok(p.display(), droppedPriced
     ? 'الكرسي القديم كان مسعّر، فالـTSM بتاعه اتشال مع تغييره. سعّر الكرسي الجديد بـFXG عشان يطلع له TSM وEMD.'
     : '');
+}
+
+/* RTSTR — طلبات الكراسي على الحجز (الإشارة SEE RTSTR على سطر SSR بتشاور عليه) */
+function cmdRTSTR(entry){
+  const p = (typeof activePnr === 'function') ? activePnr() : Sim.pnr;
+  if (!p) return noPnr();
+  const seats = (p.ssrs || []).filter(x => /SSR\s+(RQST|SEAT)/.test(String(x.text || '')));
+  if (!seats.length)
+    return bad('NO SEAT REQUEST', 'مفيش طلب كرسي على الحجز. اعمل SM<رقم السيجمنت> تشوف الخريطة، وبعدها ST/<المقعد>.');
+  const L = ['RTSTR - SEAT REQUESTS'];
+  seats.forEach((x, i) => {
+    const txt = String(x.text || '').replace(/^\//, '').replace(/\s+SEE RTSTR\s*$/, '').trim();
+    const seat = (/\/(\d{1,3}[A-F]),P(\d+)\/S(\d+)/.exec(txt) || []);
+    const tsm = (p.tsms || []).find(t => String(t.ssrSid) === String(x.sid));
+    const state = tsm && tsm.emd ? 'EMD ' + tsm.emd : (tsm ? 'TSM ' + tsm.n + ' STORED' : 'NOT PRICED');
+    L.push(' ' + (i + 1) + ' ' + txt + (seat[1] ? '   SEAT ' + seat[1] + ' · P' + seat[2] + ' · S' + seat[3] : '') + '   ' + state);
+  });
+  return ok(L.join('\n'),
+    'دي طلبات الكراسي على الحجز. الكرسي المؤكد برقمه خدمة مدفوعة: FXG بيسعّره، TMI بيعرض الـTSM، وTTM بيصدر الـEMD.');
 }
 
 </script>
