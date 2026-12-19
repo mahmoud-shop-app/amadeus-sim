@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 210 -->
+<!-- AMADEUS-SIM BUILD 213 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -1023,6 +1023,19 @@ html,body{overflow-x:hidden}
 .av-eqp{color:#C792EA}
 .av-time{color:#E6EDF3}
 #screen-A .l:has(.av-cls) .hdr,#screen-A .l:has(.av-cls) .fno{color:#B9C0CC}
+
+/* ===== BUILD 211: قايمة اقتراحات المحطات + فوتر الصفحات ===== */
+.pline{position:relative}
+.ac-list{position:fixed;min-width:330px;max-width:min(600px,94vw);
+  max-height:250px;overflow:auto;background:#0d1216;border:1px solid #3d5a46;border-radius:5px;
+  box-shadow:0 10px 26px rgba(0,0,0,.6);padding:3px 0;z-index:900}
+.ac-row{display:flex;gap:10px;align-items:baseline;padding:2px 9px;white-space:pre;cursor:pointer;line-height:1.45}
+.ac-row .ac-code{color:#7FD4E8;font-weight:700;min-width:3.4em}
+.ac-row .ac-city{color:#e6edf3;min-width:12em}
+.ac-row .ac-name{color:#8fa48f}
+.ac-row .ac-cc{color:#6f8070;font-size:.86em;margin-left:auto}
+.ac-row.sel{background:#1d3a2a;box-shadow:inset 0 0 0 1px #4f7f5c}
+.pager-foot{color:#7bd39a;opacity:.9}
 </style>
 </head>
 <body>
@@ -1559,18 +1572,24 @@ const FARE_FAMILIES = {
   FULL: { mul:1.95, bag:'2PC', refundable:true,  name:'FULL',   desc:'ECONOMY FULL FLEX' }
 };
 /* غرامات التعديل والإلغاء — قيم تدريبية بالجنيه المصري، بتتحوّل لعملة الأجرة */
+/* غرامات دولية بالجنيه المصري.
+   ns = no-show. القاعدة الثابتة: الـno-show دايمًا أغلى من رسوم التغيير.
+   LIGHT: إلغاء غير مسموح · تغيير برسوم · no-show أعلى
+   CLASSIC: إلغاء برسوم · تغيير أقل منه · no-show أعلى
+   FLEX: إلغاء برسوم صغيرة · تغيير مجاني · no-show أعلى
+   FULL FLEX: إلغاء مجاني · تغيير مجاني · no-show برسوم صغيرة */
 const PENALTY_RULES = {
-  LGT:  { chg: 3500, cxl: 4500 },
-  STD:  { chg: 2000, cxl: 2500 },
-  FLX:  { chg: 1500, cxl: 2000 },
-  FULL: { chg: 0,    cxl: 0 }
+  LGT:  { chg: 3500, cxl: 4500, ns: 5000 },
+  STD:  { chg: 2000, cxl: 2500, ns: 3500 },
+  FLX:  { chg: 0,    cxl: 1000, ns: 2000 },
+  FULL: { chg: 0,    cxl: 0,    ns: 500  }
 };
 /* غرامات المسار المحلي — أقل من الدولية، عشان التذكرة المحلية أرخص من الغرامة الدولية */
 const DOMESTIC_PENALTY_RULES = {
-  LGT:  { chg: 900, cxl: 1100 },
-  STD:  { chg: 400, cxl: 500 },
-  FLX:  { chg: 300, cxl: 400 },
-  FULL: { chg: 0,   cxl: 0 }
+  LGT:  { chg: 1900, cxl: 1100, ns: 2300 },
+  STD:  { chg: 400,  cxl: 500,  ns: 800  },
+  FLX:  { chg: 0,    cxl: 250,  ns: 500  },
+  FULL: { chg: 0,    cxl: 0,    ns: 200  }
 };
 /* محلي = كل المطارات في نفس البلد */
 function isDomesticRoute(org, dst){
@@ -1582,14 +1601,15 @@ function isDomesticRoute(org, dst){
 function penaltyAmount(family, kind, currency, domestic){
   const table = domestic ? DOMESTIC_PENALTY_RULES : PENALTY_RULES;
   const p = table[family] || table.LGT;
-  const v = kind === 'CXL' ? p.cxl : p.chg;
+  const v = kind === 'CXL' ? p.cxl : (kind === 'NS' ? p.ns : p.chg);
   const r = (typeof RATES !== 'undefined' && RATES[currency] && RATES.EGP) ? RATES[currency].r / RATES.EGP.r : 1;
   return Math.round(v * r);
 }
 
 /* فئات الحجز من الأغلى للأرخص زي أماديوس: Y أغلى إيكونومي، J أغلى بزنس */
 const CLASS_MUL = { Y:1.62, B:1.5, M:1.36, K:1.26, Q:1.16, L:1.08, V:1, J:4.3, C:3.9, D:3.4 };
-const CLASS_FAMILY = { Y:'LGT', B:'LGT', M:'STD', K:'LGT', Q:'LGT', L:'LGT', V:'LGT', J:'FULL', C:'FULL', D:'FULL' };
+/* كل فير له درجة: LIGHT (Y K Q L V) · CLASSIC (M) · FLEX (B) · FULL FLEX (J C D) */
+const CLASS_FAMILY = { Y:'LGT', B:'FLX', M:'STD', K:'LGT', Q:'LGT', L:'LGT', V:'LGT', J:'FULL', C:'FULL', D:'FULL' };
 const CABIN = { J:'BUSINESS', C:'BUSINESS', D:'BUSINESS' };
 
 const MONTHS = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
@@ -1729,38 +1749,29 @@ function fareRules(fare, category){
     '          ****** SELECT CATEGORIES ******',
     '                                                  PAGE  1/ 1'
   ];
-  const penalties = fare.refundable ? [
-    'PE.PENALTIES',
-    'FOR ' + fare.basis + ' TYPE FARES',
-    '',
+  const noShowFee = penaltyAmount(fare.family, 'NS', c, dom);
+  const feeText = v => (Number(v) === 0 ? 'NO CHARGE.' : 'CHARGE ' + c + ' ' + v + '.00.');
+  const cancelLines = fare.refundable ? [
     '  CANCELLATIONS',
     '    ANY TIME',
     '      TICKET IS REFUNDABLE.',
-    '      CHARGE ' + c + ' ' + cancelFee + '.00.',
-    '      WAIVED FOR DEATH OF PASSENGER OR FAMILY MEMBER.',
-    '',
-    '  CHANGES',
-    '    ANY TIME',
-    '      CHARGE ' + c + ' ' + changeFee + '.00.',
-    '      MUST BE MADE BEFORE DEPARTURE.',
-    '                                                  PAGE  1/ 2'
+    '      ' + feeText(cancelFee),
+    '      WAIVED FOR DEATH OF PASSENGER OR FAMILY MEMBER.'
   ] : [
-    'PE.PENALTIES',
-    'FOR ' + fare.basis + ' TYPE FARES',
-    '',
     '  CANCELLATIONS',
     '    ANY TIME',
     '      TICKET IS NON-REFUNDABLE.',
     '      WAIVED FOR DEATH OF PASSENGER OR FAMILY MEMBER.',
     '         NOTE -',
-    '          DEATH CERTIFICATE REQUIRED.',
-    '',
+    '          DEATH CERTIFICATE REQUIRED.'
+  ];
+  const changeLines = [
     '  CHANGES',
     '    ANY TIME',
-    '      CHARGE ' + c + ' ' + changeFee + '.00.',
-    '      CHARGE IS COLLECTED AT THE TIME OF REBOOKING.',
-    '                                                  PAGE  1/ 6'
+    '      ' + feeText(changeFee),
+    (Number(changeFee) === 0 ? '      NO RESTRICTION.' : '      MUST BE MADE BEFORE DEPARTURE.')
   ];
+  const penalties = ['PE.PENALTIES', 'FOR ' + fare.basis + ' TYPE FARES', ''].concat(cancelLines, [''], changeLines);
   const baggage = [
     'BG.BAGGAGE ALLOWANCE',
     '  ALLOWANCE: ' + fare.bag + ' CHECKED BAG(S).',
@@ -6648,7 +6659,7 @@ function cmdHE(entry){
 }
 
 /* ---------------- MD / MU / IG / IR ---------------- */
-function cmdMD(){ return ok('', 'كل الردود في المحاكي بتظهر كاملة على الشاشة، فمش محتاج تنزّل صفحة. في أماديوس الحقيقي MD بتنزّل صفحة و MU بتطلع صفحة.'); }
+function cmdMD(){ return ok('', 'مفيش عرض طويل على الشاشة بيتقسم صفحات. MD تنزّل صفحة، MU تطلع صفحة، MT أول العرض، MB آخره — وبيشتغلوا على أي رد أطول من الشاشة وعلى قواعد الأسعار (PE/FQN).'); }
 function cmdIG(entry){
   if (!Sim.pnr) return noPnr();
   /* السجل المحفوظ بيفضل زي ما هو وممكن ترجعه بـRT؛ الشاشة بس هي اللي بتتفضى */
@@ -8171,7 +8182,7 @@ function runEntryCore(raw){
   if (/^HE/.test(entry)) return cmdHE(entry);
   if (/^IG/.test(entry)) return cmdIG(entry);
   if (/^IR/.test(entry)) return cmdIR(entry);
-  if (/^(MD|MU)$/.test(entry)) return cmdMD(entry);
+  if (/^(MD|MU|MT|MB)$/.test(entry)) return cmdMD(entry);
 
   m = /^(\d+)\/(\d+)$/.exec(entry);
   if (m) return cmdSeats(entry, m);
@@ -9286,6 +9297,13 @@ function issueExchange(P, ending){
   const fopUsed = P.fopLine || t.exchFop || ('O/' + tk.fop);
 
   const old = tk;
+  /* المستند الأصلي بيبقى مرجع القواعد: الفير بتاعه هو اللي بيحكم الغرامة بعد التبادل */
+  if (!P.reissueOf || !P.reissueOf.num){
+    const rec0 = (P.tickets || []).find(x => ((typeof normalizeTicketNumber === 'function')
+      ? normalizeTicketNumber(x.num) : String(x.num || '')) === ((typeof normalizeTicketNumber === 'function')
+      ? normalizeTicketNumber(old.num) : String(old.num || '')));
+    P.reissueOf = { num: old.num, family: (rec0 && rec0.family) || (tk && tk.family) || null };
+  }
   /* كل إعادة إصدار رقم جديد — ولو الرقم الجديد مستخدم قبل كده (سلسلة تبادل)، بنزوّد لغاية ما يبقى فاضي. */
   let serial = (Number(old.num.replace(/\D/g, '').slice(-10)) + 1);
   let newNum = old.airline + '-' + String(serial).padStart(10, '0');
@@ -9500,7 +9518,7 @@ function issueExchange(P, ending){
     /* المستند الجديد لازم يتخزن في النسخة المحفوظة كمان — من غير كده RT بيرجّع الأصلي */
     if (P.locator && Sim.saved[P.locator] && typeof syncRecord === 'function') syncRecord(P);
     else if (P.locator && Sim.saved[P.locator]) Sim.saved[P.locator] = clonePnr(P);
-    return good(P.display(),
+    return good(P.display() + '\nOLD TICKET ' + old.num + ' - ORIGINAL FARE RULES APPLY.',
       'التذكرة الجديدة اتصدرت برقم ' + newNum + '. التذكرة القديمة بقت FO، وكوبوناتها E. ' +
       'سطور مستندات المسافرين التانيين فضلت زي ما هي. التحصيل الزيادة: ' + money(nt.currency, nt.total) + '.' +
       (refundedIdx.length ? ' الكوبون اللي اترد قبل التبادل (' + refundedIdx.map(i => i + 1).join(', ') + ') فضل مسترد في التذكرة الجديدة كمان، فمينفعش يترد تاني.' : ''));
@@ -9524,7 +9542,7 @@ function issueExchange(P, ending){
   ];
   if (P.locator && Sim.saved[P.locator] && typeof syncRecord === 'function') syncRecord(P);
   else if (P.locator && Sim.saved[P.locator]) Sim.saved[P.locator] = clonePnr(P);
-  return good(P.display(),
+  return good(P.display() + '\nOLD TICKET ' + old.num + ' - ORIGINAL FARE RULES APPLY.',
     'التذكرة الجديدة اتصدرت برقم ' + newNum + '. التذكرة القديمة بقت FO، وكوبوناتها كلها E. ' +
     'التحصيل الزيادة: ' + money(nt.currency, nt.total) + '. الإصدار هنا بنهاية ' + ending + ' حسب السوق/الإعداد.' +
     (refundedIdx.length ? ' الكوبون اللي اترد قبل التبادل (' + refundedIdx.map(i => i + 1).join(', ') + ') فضل مسترد في التذكرة الجديدة كمان، فمينفعش يترد تاني.' : ''));
@@ -12049,28 +12067,90 @@ function ruleBody(fare, cat){
   if (cat === 'PE' || cat === 'VC' || cat === 'VR'){
     const c = fare.currency;
     const dom = isDomesticRoute(fare.org, fare.dst);
-    const chg = penaltyAmount(fare.family, 'CHG', c, dom);
-    const cxl = penaltyAmount(fare.family, 'CXL', c, dom);
+    /* إعادة الإصدار على نفس الـPNR: قواعد الفير الأصلي هي اللي بتحكم، مش فير التذكرة الجديدة */
+    const P0 = (typeof Sim !== 'undefined') ? Sim.pnr : null;
+    const reOf = (P0 && P0.reissueOf && P0.reissueOf.num) ? P0.reissueOf : null;
+    const famUse = (reOf && reOf.family) ? reOf.family : fare.family;
+    const chg = penaltyAmount(famUse, 'CHG', c, dom);
+    const cxl = penaltyAmount(famUse, 'CXL', c, dom);
+    const fee = cat === 'VR' ? cxl : chg;
+    const ns = penaltyAmount(famUse, 'NS', c, dom);
     body.push('',
-      (cat === 'VR' ? 'REFUND CHARGE ' : 'CHANGE FEE ') + c + ' ' + (cat === 'VR' ? cxl : chg) + '.00 MUST BE CODED AS OB IN THE TAX FIELD.',
-      'TAX CODE FOR THE FEE IS AIRLINE SPECIFIC - CONFIRM IN THE RULE.');
+      'NO-SHOW',
+      '  ' + (Number(ns) === 0 ? 'NO CHARGE.' : 'CHARGE ' + c + ' ' + ns + '.00 APPLIES IF THE TICKET IS NOT USED ON THE DAY OF DEPARTURE.'),
+      '  APPLIES EVEN IF THE TICKET WAS REISSUED BEFORE DEPARTURE.',
+      '  WAIVED WHEN THE SEGMENT IS CANCELLED BEFORE DEPARTURE.',
+      '');
+    if (Number(fee) > 0){
+      body.push((cat === 'VR' ? 'REFUND CHARGE ' : 'CHANGE FEE ') + c + ' ' + fee + '.00 MUST BE CODED AS OB IN THE TAX FIELD.',
+                'TAX CODE FOR THE FEE IS AIRLINE SPECIFIC - CONFIRM IN THE RULE.');
+    } else {
+      body.push('NO ' + (cat === 'VR' ? 'REFUND' : 'CHANGE') + ' CHARGE - NO TAX CODE REQUIRED.');
+    }
+    body.push('',
+      'REISSUE',
+      '  ANY TIME',
+      '    ' + (Number(chg) === 0 ? 'NO CHARGE.' : 'CHARGE ' + c + ' ' + chg + '.00.'),
+      '    TICKET MUST BE REISSUED ON THE SAME FARE BASIS.',
+      '    CHARGES APPLY EVEN WHEN A NEW TICKET IS ISSUED.',
+      '    ORIGINAL TICKET NUMBER MUST BE SHOWN AS OLD TICKET.',
+      '  SAME PNR - ORIGINAL FARE RULES APPLY, NOT THE FARE OF THE NEW TICKET.',
+      '  NEW PNR  - THE NEW TICKET FOLLOWS ITS OWN FARE RULES.',
+      '  ' + (reOf
+        ? 'THIS RECORD IS A REISSUE - TICKET ' + reOf.num + ' IS THE OLD TICKET.'
+        : 'THIS RECORD IS A NEW TICKET - NO OLD TICKET ON FILE.'));
   }
   return body;
 }
 
 function paginate(lines, head){
-  const PER = 14;
-  const pages = [];
+  /* السعة من ارتفاع الشاشة الحقيقي: الهيدر + الأسطر + سطر فاضي + سطر PAGE = الشاشة */
+  const cap = (function(){
+    try {
+      const all = document.querySelectorAll('.screen');
+      let el = null;
+      for (let i = 0; i < all.length; i++){ if (all[i].offsetParent !== null){ el = all[i]; break; } }
+      if (!el) el = document.getElementById('screen-A');
+      return pageCapacity({ screen: el });
+    } catch (e){ return 30; }
+  })();
+  const PER = Math.max(10, cap - head.length - 2);
+  /* عنوان بلوك (CANCELLATIONS / CHANGES / NO-SHOW / REISSUE) مابيتقسمش على صفحتين */
+  const HDR = /^\s*(CANCELLATIONS|CHANGES|NO-SHOW|REISSUE)\s*$/;
   const body = lines.slice();
   if (!body.length) body.push('');
-  let first = true;
-  while (body.length || first){
-    const chunk = body.splice(0, PER);
-    pages.push((first ? head.concat(['']) : []).concat(chunk));
-    first = false;
-    if (!body.length) break;
+  const blocks = [];
+  for (let i = 0; i < body.length;){
+    let j = i + 1;
+    while (j < body.length && !HDR.test(body[j])) j++;
+    blocks.push(body.slice(i, j));
+    i = j;
   }
-  return pages.map((p, i) => p.concat(['', 'PAGE ' + String(i + 1).padStart(2) + '/' + String(pages.length).padStart(2)]));
+  /* السطر الفاضي اللي قبل العنوان بيتنقل مع البلوك اللي بعده */
+  for (let k = 1; k < blocks.length; k++){
+    while (blocks[k - 1].length > 1 && blocks[k - 1][blocks[k - 1].length - 1] === ''){
+      blocks[k].unshift(blocks[k - 1].pop());
+    }
+  }
+  const pages = [];
+  let cur = [];
+  const flush = () => { pages.push(cur); cur = []; };
+  blocks.forEach(b => {
+    if (b.length > PER){
+      for (let k = 0; k < b.length; k++){
+        if (cur.length >= PER) flush();
+        cur.push(b[k]);
+      }
+      if (cur.length >= PER) flush();
+      return;
+    }
+    if (cur.length && cur.length + b.length > PER) flush();
+    b.forEach(l => cur.push(l));
+    if (cur.length >= PER) flush();
+  });
+  if (cur.length || !pages.length) flush();
+  return pages.map((p, i) => (i === 0 ? head.concat(['']) : []).concat(p)
+    .concat(['', pageFooterLine(i + 1, pages.length)]));
 }
 
 function showRulePage(){
@@ -12140,15 +12220,44 @@ function cmdFRN(entry, P){
 
 function cmdPage(entry){
   if (!RULE_VIEW.active || !RULE_VIEW.pages.length)
-    return ok('', 'كل الردود في المحاكي بتظهر كاملة على الشاشة، فمش محتاج تنزّل صفحة. في أماديوس الحقيقي MD بتنزّل صفحة و MU بتطلع صفحة.');
+    return ok('', 'مفيش عرض مفتوح بيتقسم صفحات. اعمل PE أو FQN الأول، وبعدها MD/MU/MT/MB.');
+  const last = RULE_VIEW.pages.length - 1;
   if (entry === 'MD'){
-    if (RULE_VIEW.i >= RULE_VIEW.pages.length - 1)
-      return ok(RULE_VIEW.pages[RULE_VIEW.i].join('\n'), 'دي آخر صفحة في القاعدة.');
+    if (RULE_VIEW.i >= last)
+      return bad('NO MORE DATA AVAILABLE', 'دي آخر صفحة في العرض. MT بترجعك لأول صفحة، وMB بتروح لآخر صفحة.');
     RULE_VIEW.i++;
-  } else {
-    if (RULE_VIEW.i <= 0) return ok(RULE_VIEW.pages[0].join('\n'), 'دي أول صفحة.');
+  } else if (entry === 'MU'){
+    if (RULE_VIEW.i <= 0)
+      return bad('NO PREVIOUS PAGE', 'دي أول صفحة. MD بتنزّل صفحة، وMT/MB بيوصلوك لأول/آخر صفحة.');
     RULE_VIEW.i--;
+  } else if (entry === 'MT'){
+    RULE_VIEW.i = 0;
+  } else {
+    RULE_VIEW.i = last;
   }
+  return showRulePage();
+}
+
+/* PE / VC / VR / BG كأوامر مستقلة بعد التسعير — زي الشاشة الحقيقية */
+function cmdRuleCat(entry, P){
+  const cat = entry.slice(0, 2);
+  const fare = pickFare(P, 0);
+  if (!fare) return bad('NO FARE - PRICE FIRST',
+    'مفيش سعر لعرض قواعده. اعمل FXP الأول، أو FQN من شاشة الأسعار، وبعدها ' + cat + '.');
+  const head = [];
+  head.push(cat);
+  head.push('');
+  head.push(' 1 - PSGR P1 ADT                                   RULES DISPLAY');
+  head.push(' FARE COMPONENT  1    ADT ' + fare.org + fare.dst + '  ' + fare.basis + '  PU 1 S');
+  const r = fareRules(fare, (cat === 'PE' || cat === 'VC' || cat === 'VR') ? 'PE' : cat);
+  const al = (P && P.segments && P.segments[0]) ? P.segments[0].al : '';
+  r.head.forEach((l, i) => {
+    head.push(i === 0 && al ? l.replace(' ' + fare.basis.slice(0, 2) + '  ', ' ' + al + '  ') : l);
+  });
+  RULE_VIEW.pages = paginate(ruleBody(fare, cat), head);
+  RULE_VIEW.i = 0;
+  RULE_VIEW.active = true;
+  RULE_VIEW.title = cat;
   return showRulePage();
 }
 
@@ -12237,7 +12346,8 @@ function rulesEntry(entry, P){
   if (/^FRN[A-Z]{6}/.test(entry)) return cmdFRN(entry, P);
   if (/^FQQ/.test(entry)) return cmdFQQ(entry, P);
   if (/^FWR(\/|$)/.test(entry)) return cmdFWR(entry, P);
-  if (/^(MD|MU)$/.test(entry) && RULE_VIEW.active) return cmdPage(entry);
+  if (/^(MD|MU|MT|MB)$/.test(entry) && RULE_VIEW.active) return cmdPage(entry);
+  if (/^(PE|VC|VR|BG)$/.test(entry)) return cmdRuleCat(entry, P);
   return null;
 }
 
@@ -12372,6 +12482,7 @@ function initArea(key){
 
   input.addEventListener('keydown', ev => {
     if (area.pending && ['Enter','ArrowUp','ArrowDown'].includes(ev.key)){ev.preventDefault();return;}
+    if (acHandleKey(area, ev)) return;
     if (ev.key === 'Enter'){ ev.preventDefault(); submit(area); return; }
     if (ev.altKey && ev.key === 'ArrowUp'){ stepHistory(area, -1); ev.preventDefault(); return; }
     if (ev.altKey && ev.key === 'ArrowDown'){ stepHistory(area, +1); ev.preventDefault(); return; }
@@ -12385,7 +12496,9 @@ function initArea(key){
   });
   input.addEventListener('focus', () => { setActive(key); updateStatus(); });
   input.addEventListener('keyup', () => updateStatus());
-  input.addEventListener('input', () => updateStatus());
+  input.addEventListener('input', () => { acUpdate(area); updateStatus(); });
+  input.addEventListener('blur', () => acClose(area));
+  screen.addEventListener('scroll', () => acClose(area));
   input.addEventListener('click', () => updateStatus());
   screen.addEventListener('scroll', () => {
     if (area.snapFrame) return;
@@ -12620,6 +12733,16 @@ function renderLine(line, info){
 
 function print(area, text, cls){
   if (!text) return;
+  const pagedLines = String(text).split('\n');
+  if (area && pagedLines.length > pageCapacity(area)){
+    const el = pagerMake(area, pagedLines, cls);
+    area.screen.insertBefore(el, area.pline);
+    fitPaneColumns(area);
+    snapPaneScroll(area);
+    updateStatus();
+    return;
+  }
+  if (area) area.pager = null;
   let lastAvail = null;
   String(text).split('\n').forEach(line => {
     const div = document.createElement('div');
@@ -12664,9 +12787,207 @@ function fillPrompt(area, text, selStart, selEnd){
   updateStatus();
 }
 
+
+/* ==================================================================
+   BUILD 211 — 1) اقتراحات محطات تحت سطر الأمر
+   البيانات من AIRPORTS نفسها: كل كود موجود في المحاكي هو كود IATA حقيقي،
+   ومفيش كود مخترع. البحث بالكود أو باسم المدينة.
+   ================================================================== */
+const AC_MAX = 9;
+function acRows(){
+  const out = [];
+  Object.keys(AIRPORTS).forEach(code => {
+    const a = AIRPORTS[code] || {};
+    out.push({
+      code,
+      city: String(a.city || '').replace(/\./g, ' '),
+      name: String(a.name || '').replace(/\./g, ' '),
+      cc: a.country || ''
+    });
+  });
+  return out;
+}
+/* المواضع اللي بيتكتب فيها كود محطة: بعد SS، وبعد تاريخ في AN/SN، وبعد المحطة الأولى في AN */
+function acContext(value){
+  const v = String(value || '').toUpperCase();
+  const m = /^(AN\d{1,2}[A-Z]{3}[A-Z]{3}|AN\d{1,2}[A-Z]{3}|SN\d{1,2}[A-Z]{3}|SS)([A-Z]{2,12})$/.exec(v);
+  if (!m) return null;
+  return { head: m[1], token: m[2] };
+}
+function acFind(token){
+  const t = String(token || '').toUpperCase();
+  const hits = [];
+  acRows().forEach(r => {
+    const cityKey = r.city.toUpperCase().replace(/\s+/g, '');
+    const nameKey = r.name.toUpperCase();
+    let rank = -1;
+    if (r.code === t) rank = 0;
+    else if (r.code.indexOf(t) === 0) rank = 1;
+    else if (cityKey.indexOf(t) === 0) rank = 2;
+    else if (cityKey.indexOf(t) > 0) rank = 3;
+    else if (nameKey.indexOf(t) === 0) rank = 4;
+    if (rank >= 0) hits.push({ rank, r });
+  });
+  hits.sort((a, b) => a.rank - b.rank || a.r.code.localeCompare(b.r.code));
+  return hits.slice(0, AC_MAX).map(h => h.r);
+}
+function acClose(area){
+  if (!area) return;
+  if (area.acEl && area.acEl.parentNode) area.acEl.parentNode.removeChild(area.acEl);
+  area.acEl = null;
+  area.ac = null;
+}
+function acRender(area){
+  const st = area.ac;
+  if (!st) return;
+  if (!area.acEl){
+    area.acEl = document.createElement('div');
+    area.acEl.className = 'ac-list';
+    area.acEl.setAttribute('role', 'listbox');
+    document.body.appendChild(area.acEl);
+  }
+  area.acEl.innerHTML = '';
+  st.items.forEach((it, i) => {
+    const row = document.createElement('div');
+    row.className = 'ac-row' + (i === st.idx ? ' sel' : '');
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', i === st.idx ? 'true' : 'false');
+    const c = document.createElement('span'); c.className = 'ac-code'; c.textContent = it.code;
+    const city = document.createElement('span'); city.className = 'ac-city'; city.textContent = it.city;
+    const nm = document.createElement('span'); nm.className = 'ac-name'; nm.textContent = it.name;
+    const cc = document.createElement('span'); cc.className = 'ac-cc'; cc.textContent = it.cc;
+    row.appendChild(c); row.appendChild(city); row.appendChild(nm); row.appendChild(cc);
+    row.addEventListener('mousedown', ev => { ev.preventDefault(); st.idx = i; acAccept(area); });
+    area.acEl.appendChild(row);
+  });
+  /* القايمة بتتحط جنب سطر الأمر نفسه: تحت لو فيه مساحة، وإلا فوقه — عشان ما تتقصّش */
+  const r = area.input.getBoundingClientRect();
+  const listH = Math.min(250, area.acEl.scrollHeight + 6);
+  const below = window.innerHeight - r.bottom;
+  const top = below > listH + 10 ? (r.bottom + 3) : Math.max(4, r.top - listH - 3);
+  area.acEl.style.left = Math.max(4, r.left) + 'px';
+  area.acEl.style.top = top + 'px';
+  area.acEl.style.minWidth = Math.max(330, Math.min(600, r.width + 60)) + 'px';
+}
+function acUpdate(area){
+  if (!area || !area.input) return;
+  const ctx = acContext(area.input.value);
+  if (!ctx){ acClose(area); return; }
+  const items = acFind(ctx.token);
+  if (!items.length){ acClose(area); return; }
+  area.ac = { head: ctx.head, token: ctx.token, items, idx: 0 };
+  acRender(area);
+}
+function acMove(area, d){
+  const st = area.ac;
+  if (!st) return;
+  st.idx = (st.idx + d + st.items.length) % st.items.length;
+  acRender(area);
+}
+function acAccept(area){
+  const st = area.ac;
+  if (!st) return;
+  const it = st.items[st.idx];
+  area.input.value = st.head + it.code;
+  const end = area.input.value.length;
+  area.input.setSelectionRange(end, end);
+  acClose(area);
+  refreshCommandCursor(area);
+  updateStatus();
+}
+function acHandleKey(area, ev){
+  if (!area || !area.ac || !area.ac.items || !area.ac.items.length) return false;
+  if (ev.key === 'ArrowDown'){ acMove(area, 1); ev.preventDefault(); return true; }
+  if (ev.key === 'ArrowUp'){ acMove(area, -1); ev.preventDefault(); return true; }
+  if (ev.key === 'Enter' || ev.key === 'Tab'){ acAccept(area); ev.preventDefault(); return true; }
+  if (ev.key === 'Escape'){ acClose(area); ev.preventDefault(); return true; }
+  return false;
+}
+
+/* ==================================================================
+   BUILD 211 — 2) صفحات لأي عرض أطول من الشاشة
+   MD صفحة تحت · MU صفحة فوق · MT أول العرض · MB آخر العرض
+   ================================================================== */
+function pageFooterLine(page, total){
+  const label = 'PAGE  ' + page + '/ ' + total;
+  const lead = page < total ? 'M' : '';
+  const pad = Math.max(1, 60 - label.length - lead.length);
+  return lead + ' '.repeat(pad) + label;
+}
+function pageCapacity(area){
+  const s = area && area.screen;
+  if (!s) return 30;
+  const cs = getComputedStyle(s);
+  let lh = parseFloat(cs.lineHeight);
+  if (!lh || isNaN(lh)) lh = (parseFloat(cs.fontSize) || 13) * 1.35;
+  const usable = s.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+  return Math.max(10, Math.floor(usable / lh) - 1);
+}
+function pagerDraw(area, pager){
+  const el = pager.el;
+  if (!el) return;
+  el.innerHTML = '';
+  const start = pager.page * pager.capacity;
+  const slice = pager.lines.slice(start, start + pager.capacity);
+  let previous = null;
+  slice.forEach(line => {
+    const div = document.createElement('div');
+    div.className = 'l ' + (pager.cls || '');
+    const info = classify(line, previous);
+    div.innerHTML = renderLine(line, info);
+    if (info && info.kind === 'avail'){
+      div.classList.add('availability-result-line');
+      if (/^\s*\d/.test(line)) div.classList.add('availability-numbered');
+      previous = info.line;
+    }
+    el.appendChild(div);
+  });
+  const foot = document.createElement('div');
+  foot.className = 'l pager-foot';
+  foot.textContent = pageFooterLine(pager.page + 1, pager.pages);
+  el.appendChild(foot);
+  area.screen.scrollTop = Math.max(0, el.offsetTop - 6);
+}
+function pagerMake(area, lines, cls){
+  const capacity = pageCapacity(area);
+  const el = document.createElement('div');
+  el.className = 'pagedisplay';
+  const pager = { el, lines, cls: cls || '', capacity, page: 0, pages: Math.max(1, Math.ceil(lines.length / capacity)) };
+  area.pager = pager;
+  if (typeof RULE_VIEW !== 'undefined') RULE_VIEW.active = false;
+  pagerDraw(area, pager);
+  return el;
+}
+function pagerKey(area, cmd){
+  const p = area.pager;
+  if (!p) return 'none';
+  if (cmd === 'MD'){
+    if (p.page >= p.pages - 1) return 'end';
+    p.page++;
+  } else if (cmd === 'MU'){
+    if (p.page <= 0) return 'start';
+    p.page--;
+  } else if (cmd === 'MT'){ p.page = 0; }
+  else if (cmd === 'MB'){ p.page = p.pages - 1; }
+  else return 'none';
+  pagerDraw(area, p);
+  return 'moved';
+}
+function pagerRun(area, cmd){
+  if (!area || !area.pager) return false;
+  const st = pagerKey(area, cmd);
+  if (st === 'none') return false;
+  echoEntry(area, cmd);
+  if (st === 'end') print(area, 'NO MORE DATA AVAILABLE', 'err');
+  else if (st === 'start') print(area, 'NO PREVIOUS PAGE', 'err');
+  updateStatus();
+  return true;
+}
+
 /* ---------------- running entries ---------------- */
 function runInstant(area, command){
   Sim = area.session;
+  if (/^(MD|MU|MT|MB)$/.test(command) && pagerRun(area, command)) return;
   echoEntry(area, command);
   let res;
   try { res = runEntry(command); }
@@ -12699,6 +13020,7 @@ function runSilent(area, command){
 
 function submit(area, instant=false){
   if(area.pending)return;
+  acClose(area);
   const v=area.input.value;
   if(!v.trim()){area.input.value='';refreshCommandCursor(area);return;}
   const cmd=v.trim().toUpperCase();
@@ -12779,13 +13101,18 @@ function cancelPendingCommand(area){
   area.motionResult=null;
   refreshCommandCursor(area);
 }
-function responseFragment(command,res){
+function responseFragment(command,res,area){
   const part=document.createDocumentFragment(), echo=document.createElement('div');
   echo.className='l echo command-response-echo';
   echo.textContent=command;
   part.appendChild(echo);
   const lines=res?.out ? String(res.out).split('\n') : [];
   if(lines[0]?.trim().replace(/\s+/g,' ').toUpperCase()===command.trim().replace(/\s+/g,' ').toUpperCase())lines.shift();
+  if (area && lines.length > pageCapacity(area)){
+    part.appendChild(pagerMake(area, lines, res.cls || ''));
+    return part;
+  }
+  if (area) area.pager = null;
   let previous=null;
   for(const line of lines){
     const div=document.createElement('div');
@@ -12801,6 +13128,7 @@ function runIn(area, command){
   if(area.pending)return;
   const normalized=String(command).trim().toUpperCase();
   if(!normalized)return;
+  if (/^(MD|MU|MT|MB)$/.test(normalized) && pagerRun(area, normalized)) return;
   if(area.input.value.trim().toUpperCase()!==normalized)area.input.value=normalized;
   area.input.setSelectionRange(area.input.value.length,area.input.value.length);
   const token={started:performance.now(),session:area.session,timer:null};
@@ -12815,7 +13143,7 @@ function runIn(area, command){
     let res;
     try {res=runEntry(normalized);} catch(e){res={out:'SYSTEM ERROR',cls:'err'};}
     Sim=AREAS[activeArea]?.session||area.session;
-    const part=responseFragment(normalized,res);
+    const part=responseFragment(normalized,res,area);
     part.appendChild(area.pline);
     area.input.value=res?.recall===undefined ? '' : res.recall;
     area.pending=null;
