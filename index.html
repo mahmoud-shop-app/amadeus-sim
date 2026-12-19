@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 114 -->
+<!-- AMADEUS-SIM BUILD 115 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -8288,14 +8288,37 @@ function cmdFXG(entry, P){
     'بعد كده: TMI/FP-CASH لشكل الدفع، و TTM لإصدار الـEMD.');
 }
 
+/* خدمة مدفوعة مستندها صادر لكن السيجمنت أو التذكرة اتلغت: لازم تحذير واضح.
+   مفيش نص أماديوس للحالة دي، فالسطر ده اختيار المحاكي ومكتوب كده في الشرح. */
+function serviceOrphanWarning(P, t){
+  if (!t || !t.emd || t.voided) return null;
+  const air = (P.segments || []).filter(sg => !sg.arnk);
+  if (!air.length) return 'SERVICE HAS NO SEGMENT ON THIS PNR';
+  const segNums = P.numbered().filter(e => e.kind === 'seg').map(e => e.num);
+  /* t.seg ممكن يكون رقم عنصر السيجمنت (زي FXG) أو ترتيب السيجمنت (زي FWK) */
+  const segNo = Number(t.seg);
+  const segAlive = segNums.indexOf(segNo) >= 0 || (segNo >= 1 && segNo <= air.length);
+  if (t.seg != null && segNums.length && !segAlive) return 'SERVICE HAS NO SEGMENT ON THIS PNR';
+  if (P.ticketNumbers && P.ticketNumbers.length &&
+      P.ticketNumbers.every(n => typeof ticketIsVoided === 'function' && ticketIsVoided(P, n)))
+    return 'SERVICE HAS NO VALID TICKET ON THIS PNR';
+  return null;
+}
+
 function cmdTQM(entry, P){
   const m = /^TQM(?:\/M(\d+)|\/(\d+))?$/.exec(entry);
   if (!P.tsms || !P.tsms.length) return bad('NO TSM', 'مفيش TSM على الحجز. الـTSM بيتعمل من FXG (خدمة مدفوعة) أو من FXQ/FXO (ATC).');
   const pickNum = m[1] || m[2];
   const pick = pickNum ? P.tsms.filter(t => t.n === Number(pickNum)) : P.tsms;
   if (!pick.length) return bad('NO TSM', 'رقم TSM غير موجود. TQM من غير رقم بيعرض كل الـTSM.');
-  return ok(pick.map(t => tsmBlock(P, t)).join('\n\n'),
-    'ده TSM: السطر المالي للخدمة — RFIC/RFISC بيقولوا نوع الخدمة (0B5 = كرسي مدفوع)، وفيه الأجرة والضريبة والإجمالي وشكل الدفع. TTM بيحوّله EMD.');
+  const blocks = pick.map(t => {
+    const warn = serviceOrphanWarning(P, t);
+    return tsmBlock(P, t) + (warn ? '\n** ' + warn + ' **' : '');
+  });
+  const anyOrphan = pick.some(t => serviceOrphanWarning(P, t));
+  return ok(blocks.join('\n\n'),
+    'ده TSM: السطر المالي للخدمة — RFIC/RFISC بيقولوا نوع الخدمة (0B5 = كرسي مدفوع)، وفيه الأجرة والضريبة والإجمالي وشكل الدفع. TTM بيحوّله EMD.' +
+    (anyOrphan ? ' السطر اللي فوقه ** تحذير اختيار المحاكي (مفيش نص أماديوس للحالة دي): المستند صادر لكن الخدمة بقى مالهاش سيجمنت أو تذكرة سارية على الحجز — راجعها مع الشركة قبل أي استرداد أو إعادة إصدار.' : ''));
 }
 
 function cmdFQNATC(entry){
@@ -8353,7 +8376,7 @@ function refundBlock(rec){
   L.push('REFUND RECORD                    AGT-XXXXXXXX ' + AGENT_SIGN + '/' + rec.issued.slice(0, 5) + ' C TKT-' + (rec.intl ? 'Y' : 'D'));
   L.push('NM  NAME        ' + rec.pax + ed('NM'));
   L.push('I   ISSUED      ' + rec.issued);
-  L.push('D1  DOCUMENT    ' + rec.doc.replace('-', ' ') + ' ' + rec.cpns + ' CPNS 1200' + ed('D1'));
+  L.push('D1  DOCUMENT    ' + rec.doc.replace('-', ' ') + ' ' + rec.cpns + ' CPNS' + ed('D1'));
   L.push('');
   L.push('F   FARE PAID              ' + padMoney(cur, rec.farePaid, 12) + ed('F'));
   L.push('U   FARE USED              ' + padMoney(cur, rec.fareUsed, 12) + ed('U'));
@@ -9216,8 +9239,12 @@ function cmdFXK(entry, P){
   BAG_SERVICES.filter(s => s.sell).forEach(s => {
     for (let p = 1; p <= pax; p++){
       n++;
+      /* الحالة في عمود AV: الخدمة اللي اتصدر لها EMD مابقتش OK — بنقول EMD،
+         واللي اتسعّرت بس لسه مااتصدرتش بنقول TSM. ده اختيار المحاكي (الكتالوج الحقيقي بيوري التوفر). */
+      const priced = (P.tsms || []).filter(t => String(t.code || '').toUpperCase() === s.code && Number(t.pax || 1) === p);
+      const state = priced.some(t => t.emd && !t.voided) ? 'EMD' : (priced.length ? 'TSM' : 'OK');
       const line = '00' + n + ' P' + p + '    ' + seg.al + ' ' + seg.org + '*' + seg.dst + ' F ' + s.rfic + ' ' +
-        s.code + ' ADT SSR ' + (s.amount * (pax > 1 ? 1 : 1)).toFixed(2).padStart(8) + ' OK';
+        s.code + ' ADT SSR ' + (s.amount * (pax > 1 ? 1 : 1)).toFixed(2).padStart(8) + ' ' + state;
       BAG_CAT.push({ n: n, code: s.code, rfic: s.rfic, desc: s.desc, amount: s.amount, cur: cur, pax: p, seg: 1 });
       L.push(line);
     }
@@ -9226,7 +9253,8 @@ function cmdFXK(entry, P){
   L.push('FWK<n> لحجز وتسعير الخدمة · FXK/S<seg> · FXK/P<pax>');
   L.push('FXK/G-BG للشنط بس · FXK/SPD مع الوصف');
   return ok(L.join('\n'),
-    'ده كتالوج الخدمات اللي الشركة بتبيعها على السيجمنت ده، بالسعر. FWK1 بيحجز الخدمة ويعمل لها TSM، وبعدها TTP/TTM بيصدر التذكرة والـ EMD مع بعض.');
+    'ده كتالوج الخدمات اللي الشركة بتبيعها على السيجمنت ده، بالسعر. FWK1 بيحجز الخدمة ويعمل لها TSM، وبعدها TTP/TTM بيصدر التذكرة والـ EMD مع بعض. ' +
+    'عمود AV: OK معناها الخدمة لسه مااتسعّرتش، TSM معناها مسعّرة ومستنية الإصدار، وEMD معناها اتصدر لها مستند بالفعل.');
 }
 
 /* FWK — حجز وتسعير خدمة من الكتالوج */
@@ -9549,6 +9577,30 @@ function splitIndexes(text){
   }
   return [...new Set(out)];
 }
+/* الـTST المسعّر بيمشي مع المسافرين: كل جزء بياخد نسخة بمبالغ مسافريه هو.
+   لو الـTST مربوط بمسافر واحد (FXP/P<n>) بيمشي مع الجزء اللي فيه المسافر ده. */
+function cloneSplitTst(t, copy, people){
+  if (!t) return null;
+  const nt = Object.assign({}, t);
+  nt.fare = Object.assign({}, t.fare || {}, {
+    taxes: ((t.fare && t.fare.taxes) || []).map(x => Object.assign({}, x))
+  });
+  nt.segments = (copy.segments || []).slice();
+  nt.exchTaxes = (t.exchTaxes || []).map(x => Object.assign({}, x));
+  if (Array.isArray(t.amounts)){
+    nt.amounts = people.map(i => t.amounts[i - 1]);
+    /* إجمالي الـTST كان لكل مسافرين الحجز — بعد التقسيم بيمشي على مسافري الجزء ده */
+    const sum = nt.amounts.reduce((a, x) => a + Number(x || 0), 0);
+    if (sum > 0) nt.total = Math.round(sum * 100) / 100;
+  }
+  if (t.forPax){
+    const idx = people.indexOf(Number(t.forPax));
+    if (idx < 0) return null;
+    nt.forPax = idx + 1;
+  }
+  return nt;
+}
+
 function splitInto(p, people){
   const copy=Object.assign(new PNR(),cloneQueueData(p));
   const nm=new Map(people.map((old,i)=>[old,i+1]));
@@ -9570,6 +9622,8 @@ function splitInto(p, people){
     return skip ? null : row;
   }
   copy.names=people.map(i=>copy.names[i-1]);
+  if (p.tst) copy.tst=cloneSplitTst(p.tst,copy,people);
+  if (p.docStatus) copy.docStatus=Object.assign({},p.docStatus);
   const passengers=copy.paxCount();
   for (const s of copy.segments) s.pax=passengers;
   for (const field of ['contacts','remarks','ssrs','extraLines','fareLines']) copy[field]=copy[field].map(associated).filter(Boolean);
@@ -9585,6 +9639,8 @@ function trainingSplitEntry(entry){
       return ok('IGNORED');
     }
     if (entry==='RT') return ok(splitDisplay(Sim.pnr,tx.phase==='child'?'ASSOCIATE':'PARENT'));
+    /* RT<لوكيتر> وسط تقسيم: بنقفل التقسيم ونسترجع السجل المطلوب من المسار العادي */
+    if (/^RT\s*[A-Z0-9]{5,6}$/.test(entry.replace(/\s+/g,''))){ Sim.split=null; return null; }
     if (/^RF/.test(entry)){const r=cmdRF(entry);return r.cls==='err'?r:ok(splitDisplay(Sim.pnr,tx.phase==='child'?'ASSOCIATE':'PARENT'),r.explain);}
     if (/^(?:HE|RH)/.test(entry)) return null;
     /* ER / ET على الحجز المساعد زي أي حجز: بيفتحله لوكيتر ويحفظه، وبعدها EF يرجّع للأسامه */
@@ -9627,7 +9683,8 @@ function trainingSplitEntry(entry){
       Sim.split=null;
       return good(entry==='ER' ? tx.parent.display() : `${result.out} SP-${tx.child.locator}`);
     }
-    return bad('CHECK FORMAT',tx.phase==='child'?'اكتب RF الأول، وبعدها EF لحفظ الـPNR التابع.':'اكتب RF الأول، وبعدها ET أو ER لإتمام الـPNR الأصلي.');
+    /* أي إدخال تاني بيمشي على المسار العادي (TQM، FXK، TWD…) على السجل اللي على الشاشة */
+    return null;
   }
   if (entry==='EF') return bad('CHECK FORMAT','EF بيحفظ الـPNR التابع (associate) جوه عملية تقسيم. مفيش تقسيم مفتوح دلوقتي، فمفيش حاجة تتحفظ.');
   if (!/^SP(?:[0-9]|\s)/.test(entry)) return null;
@@ -9635,8 +9692,8 @@ function trainingSplitEntry(entry){
   if (!m) return bad('INVALID FORMAT');
   const p=Sim.pnr;
   if (!p || !p.saved || !p.locator) return noPnr();
-  if (p.ticketed || p.tst || p.manualTickets?.length || p.svcs?.length)
-    return bad('CHECK FORMAT','التقسيم في النسخة دي للحجوزات اللي لسه مااتسعرتش ومااتصدرتش بس (بسيجمنتس مشتركة). الحجز ده متسعّر أو مصدر، فالتقسيم مش مبني هنا — ده حد المحاكي مش قاعدة أماديوس.');
+  if (p.ticketed || p.manualTickets?.length || p.svcs?.length)
+    return bad('CHECK FORMAT','التقسيم في النسخة دي مابيشمل حجز مصدر تذاكر أو عليه مستند خدمة (EMD) — المستندات دي بتتقسم مع شركة الطيران. الحجز المتسعّر عادي بيتقسم والـTST بيمشي مع كل جزء.');
   const selected=splitIndexes(m[1]);
   if (!selected || selected.some(n=>!p.names[n-1])) return bad('INVALID PASSENGER');
   const rest=p.names.map((_,i)=>i+1).filter(i=>!selected.includes(i));
