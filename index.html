@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 127 -->
+<!-- AMADEUS-SIM BUILD 128 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7729,8 +7729,8 @@ function ticketOf(P, onlyNum){
       })()] : P.names.filter(n => n.ptc !== 'INF').map(n => (n.last || '').toUpperCase() + '/' + (n.first || '').toUpperCase()),
     pax: rec ? rec.pax : 1, ptc: rec ? rec.ptc : 'ADT',
     fe: f.refundable ? 'REFUNDABLE' : 'NONREFUNDABLE',
-    /* الغرامة اللي على الـTST (ATC) لازم تبان على الورقة كمان، مش على FXE بس */
-    penalty: Math.max(0, Math.round(((t.exchTotal || 0) - (f.total || 0)) * 100) / 100),
+    /* الغرامة بتخص المستند اللي اتصدر بها التبادل — مش كل مستند على السجل */
+    penalty: (P.docPenalty && P.docPenalty[normalizeTicketNumber(num)]) || 0,
     sac: String(num).replace(/\D/g, '').slice(-5),
     voided: ticketIsVoided(P, num)
   };
@@ -8130,7 +8130,7 @@ function cmdFO(entry, P){
 
 /* ---------- الإصدار بعد التعديل ---------- */
 function issueExchange(P, ending){
-  const t = P.tst, tk = ticketOf(P);
+  const t = P.tst, tk = ticketForPax(P, t && t.paxTarget);
   if (!tk) return bad('NO TICKET TO EXCHANGE', 'مفيش تذكرة قديمة.');
   if (!P.foLine) return bad('ORIGINAL ISSUE NOT PRESENT', 'خط FO مش موجود. اعمله بـ FO*L<رقم سطر FA> قبل الإصدار.');
   const fopUsed = P.fopLine || t.exchFop || ('O/' + tk.fop);
@@ -8193,6 +8193,10 @@ function issueExchange(P, ending){
   P.reissueRequired = false;
   /* المستند الجديد بياخد حاله كوبوناته في docStatus، عشان العرض والاسترداد يقرّوا نفس الحالة */
   setDocCoupons(P, newNum, nt.coupons.map(c => c.status || 'O'));
+  if (changeFee){
+    P.docPenalty = P.docPenalty || {};
+    P.docPenalty[normalizeTicketNumber(newNum)] = changeFee;
+  }
   nt.refunded = nt.coupons.every(c => c.status === 'R');
   /* الغرامة اتدفعت على المستند القديم، فمش بتتخصم تاني من استرداد الجديد */
   if (P.penaltyCharged && P.penaltyCharged[(typeof normalizeTicketNumber === 'function' ? normalizeTicketNumber(old.num) : String(old.num || ''))]){
@@ -8266,8 +8270,16 @@ function itineraryChangedSinceTicket(P, tk){
   });
 }
 
+/* مستند المسافر المحدد بـ /P<n> في عيلة ATC (FXE/FXQ/FXO…) — لو مفيش تحديد، آخر مستند */
+function ticketForPax(P, n){
+  if (!P || !n) return ticketOf(P);
+  const rec = (P.tickets || []).find(x => Number(x.pax) === Number(n));
+  if (!rec) return null;
+  return ticketOf(P, rec.num);
+}
+
 function atcNumbers(P){
-  const tk = ticketOf(P);
+  const tk = ticketForPax(P, P.tst && P.tst.paxTarget);
   if (!tk) return null;
   /* نفس دالة التسعير بتاعة FXP: اتجاه واحد لسيجمنت واحد، وذهاب وعودة للزوج */
   const itf = itineraryFare(P.segments);
@@ -8342,7 +8354,12 @@ function cmdATCPrice(entry, P){
   const informative = code === 'FXF' || code === 'FXE';
   if (!P.segments.length) return bad('NEED NAME/ITINERARY', 'مفيش سيجمنت. ATC بيسعّر الحجز الحالي.');
   if (!P.names.length) return bad('NEED NAME', 'مفيش اسم على الحجز.');
-  const tk = ticketOf(P);
+  const paxWant = /\/P(\d+)/.exec(opts);
+  const target = paxWant ? Number(paxWant[1]) : null;
+  if (target && !(P.names[target - 1])) return bad('INVALID PASSENGER', 'رقم المسافر ' + target + ' مش على الحجز.');
+  if (target && !(P.tickets || []).some(x => Number(x.pax) === target))
+    return bad('NO TICKET ON FILE', 'المسافر P' + target + ' ماعندهوش تذكرة على الحجز، فمفيش مستند يتعدّل.');
+  const tk = ticketForPax(P, target);
   if (!tk) return bad('DOCUMENT NUMBER NOT ELIGIBLE FOR AMADEUS TICKET CHANGER',
     'مفيش تذكرة صادرة على الحجز ده، فـ ATC ملوش حاجة يعدّلها. لو التذكرة على PNR تاني: FXF/TKT<رقم>/P1. أو اشتغل مانول.');
   /* الكوبون المسدد (R) خرج من المستند: مش بيمنع إعادة إصدار الباقي، ومش داخل في حسابه */
@@ -8351,7 +8368,6 @@ function cmdATCPrice(entry, P){
   const badStatus = live.find(c => c.status !== 'O' && c.status !== 'A');
   if (badStatus) return bad('INVALID COUPON STATUS FOR ATC TRANSACTION',
     'الكوبون رقم ' + badStatus.n + ' حالته ' + badStatus.status + ' — ATC بيشتغل على O أو A بس. لازم شركة الطيران تفتحه الأول (مش الأماديوس).');
-  if (/\/P(\d+)/.test(opts) === false && P.names.length > 1 && /\/P/.test(opts) === false){ /* passengers optional */ }
   if (code === 'FXI'){
     /* involuntary: يعتمد على CAT33 مرفوضة */
   }
@@ -8373,7 +8389,8 @@ function cmdATCPrice(entry, P){
     segments: P.segments.slice(), mode: 'R', fareLetter: 'R', atc: true,
     exchTaxes: n.fare.taxes.map(x => ({ letter: 'X', code: x.code, amount: x.amount })),
     exchTotal: n.fare.total + (n.penalty || 0),   /* أجرة التذكرة الجديدة + الغرامة مرة واحدة؛ التحصيل الزيادة مش بيتضاف تاني */
-    addColl: n.addColl || 0
+    addColl: n.addColl || 0,
+    paxTarget: target || null
   };
   /* الغرامة بقت جوه التذكرة (الـFA والـTST)، فمفيش مستند خدمة مفتوح ليها:
      لو سبنا TSM/PENF كان التلميذ هيصدر EMD بيه ويدفع الغرامة مرتين.
