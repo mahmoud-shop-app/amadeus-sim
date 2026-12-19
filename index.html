@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 137 -->
+<!-- AMADEUS-SIM BUILD 138 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6366,6 +6366,10 @@ function fxAmount(v, from, to){
   if (!a || !b) return v;
   return Math.round(v / a.r * b.r * 100) / 100;
 }
+/* \u0001 علامة داخلية لمنع اللف بين الكاريير والمدينة — بتتحوّل مسافة عند العرض */
+function unbreakConstruction(txt){
+  return String(txt == null ? '' : txt).replace(/\u0001/g, ' ');
+}
 function itineraryFare(segments){
   segments = segments.filter(sg => !sg.arnk);
   const comps = [];
@@ -6415,7 +6419,9 @@ function itineraryFare(segments){
     c.legs.forEach((leg, li) => {
       const share = (c.legShares ? c.legShares[li] : c.legAmount).toFixed(2);
       if (ci === 0 && li === 0) cons += leg.org + ' ' + leg.al + ' ' + leg.dst + (comps.length === 1 ? ' ' : '') + share + ' ';
-      else cons += leg.al + ' ' + leg.dst + share + ' ';
+      /* \u0001 مكان المسافة بين الكاريير والمدينة: بيمنع اللف من يقطعهم على سطرين،
+         وبيتحوّل لمسافة وقت الطباعة */
+      else cons += leg.al + '\u0001' + leg.dst + share + ' ';
     });
   });
   const construction = cons.trim() + 'NUC' + base.toFixed(2) + 'END ROE1.00';
@@ -6497,8 +6503,9 @@ function pricePnr(entry, withTst){
   /* سطر البناء بيفضل مرصوف زي أماديوس؛ لو عدّى 80 عمود البناء بينزل سطر تحته */
   const wrapTst = (txt, ind) => (typeof wrap80 === 'function') ? wrap80(txt, ind) : txt;
   const consHead = cur + ' ' + tstFare.base.toFixed(2).padStart(9) + '      ' + dstr;
-  if ((consHead + itf.construction).length <= 80) L.push(consHead + itf.construction);
-  else { L.push(consHead); L.push(wrapTst(itf.construction, '      ')); }
+  const consText = unbreakConstruction(itf.construction);
+  if ((consHead + consText).length <= 80) L.push(consHead + consText);
+  else { L.push(consHead); L.push(unbreakConstruction(wrapTst(itf.construction, '      '))); }
   const taxLine = fare.taxes.map(t => cur + ' ' + t.amount.toFixed(2).padStart(8) + '-' + t.code).join('   ');
   const taxHead = cur + ' ' + fare.taxTotal.toFixed(2).padStart(9) + '   XT ';
   if ((taxHead + taxLine).length <= 80) L.push(taxHead + taxLine);
@@ -6787,7 +6794,7 @@ function cmdTQT(entry){
   L.push('TOTAL ' + f.currency + ' ' + t.total.toFixed(2).padStart(11));
   L.push('GRAND TOTAL ' + f.currency + ' ' + t.total.toFixed(2).padStart(11));
   const wrapLine = (txt, ind) => (typeof wrap80 === 'function') ? wrap80(txt, ind) : txt;
-  if (t.construction) L.push(wrapLine(t.construction, '      '));
+  if (t.construction) L.push(unbreakConstruction(wrapLine(t.construction, '      ')));
   else {
     const legs = t.segments;
     const half = (f.base / Math.max(1, legs.length)).toFixed(2);
