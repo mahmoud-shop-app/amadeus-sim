@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 118 -->
+<!-- AMADEUS-SIM BUILD 119 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6140,15 +6140,36 @@ function cmdIG(entry){
   ev('IG', {});
   return ok('IGNORED', 'IG معناها إلغاء أي تعديل من غير حفظ. أي حاجة عملتها في الشاشة من آخر حفظ اتشالت، والحجز المحفوظ زي ما هو — تقدر ترجعه بـRT.');
 }
+/* حجز عليه مستند: تذكرة أو EMD أو سطور FA/FB. الحقول دي مابتمسحش بـ IR */
+function docCountOf(p){
+  if (!p) return 0;
+  return (p.ticketNumbers || []).length + (p.tickets || []).length + (p.manualTickets || []).length +
+         (p.svcs || []).length + (p.emds || []).length + (p.fareLines || []).length;
+}
+const DOC_FIELDS = ['ticketed','ticketNumbers','tickets','issuedPax','ticketComplete','manualTickets','fareLines',
+  'svcs','emds','eticket','oldTicket','foLine','tsms','refund','fop','fopLine','fmLine','tjq','tst'];
+function carryDocuments(from, to){
+  if (!from || !to) return false;
+  if (!docCountOf(from) || docCountOf(to)) return false;
+  for (const f of DOC_FIELDS){
+    if (from[f] == null) continue;
+    to[f] = Array.isArray(from[f]) ? from[f].map(x => x) : from[f];
+  }
+  return true;
+}
 function cmdIR(){
   if (!Sim.pnr) return noPnr();
   const loc = Sim.pnr.locator;
   if (loc && Sim.saved[loc]){
+    /* المستند اللي على الشاشة (تذكرة/EMD اتصدرت بعد آخر حفظ) مابيمشيش مع IR:
+       في أماديوس الإصدار بيسجّل المستند على السجل، فالسجل بيترجع بمستنداته. */
+    const keptDocs = carryDocuments(Sim.pnr, Sim.saved[loc]);
     /* نرجع نسخة جديدة من المحفوظ، عشان أي تعديل بعد كده ما يلمسش السجل */
     Sim.pnr = clonePnr(Sim.saved[loc]);
     Sim.lastLocator = loc;
     ev('IR', { locator: loc });
-    return ok(Sim.pnr.display(), 'IR رجّعت الحجز لآخر نسخة محفوظة: كل تعديل عملته بعد آخر ER اتشال، والسجل نفسه ما اتغيرش.');
+    return ok(Sim.pnr.display(), 'IR رجّعت الحجز لآخر نسخة محفوظة: كل تعديل عملته بعد آخر ER اتشال، والسجل نفسه ما اتغيرش.' +
+      (keptDocs ? ' المستند اللي اتصدر على الحجز (التذكرة/الـEMD وسطورها) فضل زي ما هو — الإصدار بيسجّل المستند على السجل، فمابيمسحش بـ IR.' : ''));
   }
   Sim.pnr = new PNR();
   ev('IR', {});
@@ -6732,6 +6753,8 @@ function cmdTTP(entry){
   const still = names.map((_, i) => i + 1).filter(i => !P.issuedPax[i]);
   P.ticketComplete = still.length === 0;
   /* رضيع لوحده: مفيش مصدر لنص الرفض، فبنطبع ملاحظة تدريب واضحة فوق النتيجة */
+  /* الإصدار بيسجّل المستند على السجل نفسه: النسخة المحفوظة بتتحدّث، فـ IR بعد كده بيرجع سجل مصدَّر مش سجل فاضي */
+  if (P.locator && Sim.saved[P.locator]) Sim.saved[P.locator] = clonePnr(P);
   const onlyInfant = P.names.length > 0 && P.names.every(n => String(n.ptc || 'ADT').toUpperCase() === 'INF');
   const issuedNow = targets.map(i => 'P' + i + ' ' + P.issuedPax[i]).join(' / ');
   ev('TTP', { tickets: issuedNow, al: s.al, total: t.total, currency: t.currency });
@@ -6829,6 +6852,12 @@ function cmdSB(entry){
 /* ---------------- XI : إلغاء كل خطوط السفر ---------------- */
 function cmdXI(entry){
   if (!Sim.pnr) return noPnr();
+  /* سجل مصدَّر: إلغاء كل السيجمنتات بيسيب تذكرة/EMD من غير رحلة — لازم المستند يتلغي الأول */
+  if (typeof docCountOf === 'function' && docCountOf(Sim.pnr))
+    return bad('PNR HAS DOCUMENTS - CANCEL DOCUMENT FIRST',
+      'الحجز عليه تذكرة أو EMD، فإلغاء كل السيجمنتات بيسيب المستند معلّق من غير رحلة. ' +
+      'الغي المستند الأول (void للتذكرة أو الـEMD في نفس يوم الإصدار، أو استرداد) وبعدها XI. ' +
+      'لو اللي عايزه تغيير رحلة، ده إعادة إصدار (ATC) مش إلغاء سيجمنتات. (نص الرسالة ده مفيش له كود في جدول رسايل الهوست — ملاحظة تدريب.)');
   const n = Sim.pnr.segments.length;
   Sim.pnr.segments = [];
   Sim.pnr.tst = null;
@@ -9224,6 +9253,11 @@ function practiceSeatEntry(entry,p){
     const key=seatRef(row.ref);
     for (const [index,person] of names.entries()) {
       const seat=seats[index]||null;
+      const held=p.ssrs.find(el=>el.practiceSeat && el.practiceSeat.key===key && el.practiceSeat.person===person);
+      if (seat && held && held.practiceSeat.seat===seat)
+        return bad('SEAT ALREADY HELD',
+          'المقعد ده محجوز لنفس المسافر بالفعل على السيجمنت. لو عايز تغيّره اختار مقعد تاني — التغيير بيلغي القديم لوحده. ' +
+          '(نص الرسالة ده مش من جدول رسايل الهوست — ملاحظة تدريب.)');
       if (seat && occupiedTrainingSeat(p,key,seat)) return bad('SEAT NOT AVAILABLE');
       /* نفس المسافر على نفس السيجمنت: تغيير مقعد — القديم بيتشال (وTSM بتاعه لو مااتصدرش) والجديد بياخد مكانه */
       const previous=p.ssrs.find(el=>el.practiceSeat && el.practiceSeat.key===key && el.practiceSeat.person===person);
