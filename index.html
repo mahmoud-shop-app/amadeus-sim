@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 183 -->
+<!-- AMADEUS-SIM BUILD 184 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -8590,7 +8590,13 @@ function cmdTWD(entry, P){
     const tk=ticketOf(P);
     if (tk) selected={tk,loc:P.locator};
   } else return bad('INVALID FORMAT');
-  if (!selected) return missing();
+  if (!selected){
+    /* كارت EMD بيقول TWD بيعرض المستند: لو الريكورد فيه EMD ومفيش تذكرة، بنعرض الـEMD */
+    const emd = (P.emds || [])[(P.emds || []).length - 1];
+    if (emd) return ok(emdBlock(P, emd),
+      'ده مستند الخدمة (EMD) اللي على الحجز — بيتعرض بـ TWD زي التذكرة، ويتلغي بـ TRDC ويتسترد بـ TRF.');
+    return missing();
+  }
   Sim.lastElectronicTicket=selected;
   return ok(tktBlock(selected.tk,selected.loc));
 }
@@ -10658,7 +10664,7 @@ function practiceSeatEntry(entry,p){
          وبعدها FXG بيسعّره ويعمل TSM. الطلب من غير رقم (نافذة/ممر) مش مدفوع. */
       const chargeable=!!seat && status==='HK';
       const text=chargeable
-        ? `/SSR RQST ${row.ref.al} ${status}1 ${row.ref.org}${row.ref.dst}/${seat}N,P${person}/S${row.num}   SEE RTSTR`
+        ? `/SSR RQST ${row.ref.al} ${status}1 ${row.ref.org}${row.ref.dst}/${seat},P${person}/S${row.num}   SEE RTSTR`
         : `SSR RQST ${row.ref.al} ${status}1 ${row.ref.org}${row.ref.dst}/${label}/S${row.num}/P${person}`;
       requests.push({text,practiceSeat:{key,seat,person,segNum:row.num},chargeable});
     }
