@@ -6965,8 +6965,12 @@ function pricePnr(entry, withTst){
     Sim.pnr.fullTaxTotal = Number(fare.taxTotal || 0);
   }
   ev(withTst ? 'FXP' : 'FXX', { total, currency: cur, basis: fare.basis, pax });
-  /* الرضيع على الريكورد: الأرقام دي اختيار المحاكي، فبنقولها على الشاشة صريحة */
-  const infNote = idxList.some(i => paxPtc(names[i]) === 'INF')
+  /* الرضيع على الريكورد: الأرقام دي اختيار المحاكي، فبنقولها على الشاشة صريحة —
+     سطر TRAINING NOTE في العرض نفسه (زي ملاحظة الرضيع لوحده)، وكمان في الشرح بتاع teach mode */
+  const infPriced = idxList.some(i => paxPtc(names[i]) === 'INF');
+  if (infPriced) L.push('TRAINING NOTE - infant fare in this simulator: 10% of the adult fare and 10% of each tax. ' +
+    '(Simulator choice: no Amadeus source sets the infant fare or its taxes.)');
+  const infNote = infPriced
     ? ' الرضيع بيتسعّر كتذكرة رمزية: ١٠٪ من أجرة البالغ و١٠٪ من كل ضريبة — ده اختيار المحاكي، ' +
       'مفيش صفحة أماديوس عندنا بتحدد أجرة الرضيع وضرايبه. سطر كل راكب فوق بيقول نصيبه هو.'
     : '';
