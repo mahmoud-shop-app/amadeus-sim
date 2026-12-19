@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 112 -->
+<!-- AMADEUS-SIM BUILD 114 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5137,6 +5137,8 @@ const COND = {
   'INFANT CANNOT BE SEATED':          [506,   'الرضيع مابياخدش كرسي، فمينفعش تحدد له كرسي برقمه. اختار البالغين والأطفال بس: ST/16A أو ST/16A/P1.'],
   /* إلغاء خدمة اتصدر لها EMD: الكتالوج مفيهوش نص خاص بالحالة دي، فالنص 506 والشرح بيقول الخطوة. */
   'SERVICE HAS AN ISSUED EMD':        [506,   'الخدمة دي اتصدر لها EMD، فمينفعش تتلغي وهي على السجل. الغي الـEMD الأول (TRDC/L<رقم سطر الـEMD>) وبعدها XE.'],
+  /* صيغة الرضيع ناقصة: النص المطبوع هو 1 (CHECK FORMAT) زي أماديوس، والشرح بيقول الصيغة الصح */
+  'INFANT NAME FORMAT':               [1,     'صيغة الرضيع: NM1<LAST>/<FIRST> <TITLE>(INF/<LAST>/<FIRST>/<DDMMMYY>) — مثال: NM1TEST/PAX MR(INF/SMITH/BABY/12JAN26). لازم اسم الرضيع وتاريخ ميلاده بصيغة DDMMMYY.'],
   'INVALID LINE NUMBER':              [2722,  'رقم السطر اللي كتبته مش موجود في الشاشة الحالية.'],
   'CHECK LINE NUMBER':               [42,    'رقم العنصر مش موجود في الحجز.'],
   'NO PNR FOUND FOR ':                [4199,  'مفيش حجز بالريسورد لوكيتر ده.'],
@@ -5630,10 +5632,25 @@ function cmdNM(entry){
   const count = parseInt(m[1], 10);
   let body = m[2].trim();
 
-  // infant travelling with the adult: NM1BELL/PIA MS (INF/BEN/01JUL24)
+  /* الرضيع بيتسجل في نفس الإدخال مع الشخص البالغ:
+     NM1SMITH/JOHN MR(INF/SMITH/BABY/12JAN26) — آخر اسم واسم الرضيع وتاريخ الميلاد.
+     الشكل القديم من غير آخر اسم للرضيع (INF/BABY/12JAN26) لسه مقبول وبياخد اسم البالغ. */
   let inf = null;
-  const im = /\(\s*INF\/([^\/)]+)\/(\d{2}[A-Z]{3}\d{2})\s*\)/.exec(body);
-  if (im){ inf = { first: im[1].trim(), dob: im[2] }; body = body.replace(im[0], '').trim(); }
+  const im = /\(\s*INF\/([^)]*)\)/.exec(body);
+  if (im){
+    const bits = im[1].split('/').map(x => x.trim()).filter(Boolean);
+    const dobTok = bits[bits.length - 1] || '';
+    if (bits.length < 2 || !/^\d{2}[A-Z]{3}\d{2}$/.test(dobTok)) return bad('INFANT NAME FORMAT');
+    inf = bits.length >= 3
+      ? { last: bits[0], first: bits.slice(1, -1).join(' '), dob: dobTok }
+      : { last: null, first: bits[0], dob: dobTok };
+    body = body.replace(im[0], '').trim();
+  }
+
+  /* الطفل كمان: (CHD/10JAN18) — لازم يتشال قبل التقسيم على / وإلا اسمه بيتقطع */
+  let chd = null;
+  const cm = /\(\s*CHD\/(\d{2}[A-Z]{3}\d{2})\s*\)/.exec(body);
+  if (cm){ chd = { dob: cm[1] }; body = body.replace(cm[0], '').trim(); }
 
   const parts = body.split('/').map(x => x.trim()).filter(Boolean);
   if (parts.length < 2) return bad('INVALID FORMAT', 'The name needs LAST/FIRST.');
@@ -5648,10 +5665,11 @@ function cmdNM(entry){
       'الحجز العادي بياخد 9 مسافرين بالكتير. لعشرة أو أكتر لازم حجز مجموعة: NG<اسم المجموعة> الأول، وبعدها البيع بيبقى مجموعة (/SG) وسعر المجموعة بيختلف.');
   if (Sim.pnr.group && Sim.pnr.group.named + count > Sim.pnr.group.total)
     return bad('CHECK NUMBER IN GROUP', 'المجموعة اسمها ' + Sim.pnr.group.total + ' مسافر، ومفيش مكان لأسماء أكتر من كده.');
-  firsts.slice(0, count).forEach(fp => {
+  firsts.slice(0, count).forEach((fp, idx) => {
     let ptc = 'ADT', dob = null, clean = fp;
-    const chd = /\(\s*CHD\/(\d{2}[A-Z]{3}\d{2})\s*\)/.exec(fp);
-    if (chd){ ptc = 'CHD'; dob = chd[1]; clean = fp.replace(chd[0], '').trim(); }
+    const own = /\(\s*CHD\/(\d{2}[A-Z]{3}\d{2})\s*\)/.exec(fp);
+    if (own){ ptc = 'CHD'; dob = own[1]; clean = fp.replace(own[0], '').trim(); }
+    else if (chd && idx === 0){ ptc = 'CHD'; dob = chd.dob; }
     const bits = clean.split(/\s+/).filter(Boolean);
     const title = bits.length > 1 ? bits[bits.length - 1] : '';
     const first = bits.slice(0, Math.max(1, bits.length - 1)).join(' ');
@@ -5659,7 +5677,9 @@ function cmdNM(entry){
   Sim.pnr.logChange('ON', last + '/' + first + (title ? ' ' + title : ''));
   });
   if (inf){
-    Sim.pnr.names.push({ last, first: inf.first, title: '', ptc:'INF', dob: inf.dob, inf: null });
+    const infLast = inf.last || last;
+    Sim.pnr.names.push({ last: infLast, first: inf.first, title: '', ptc:'INF', dob: inf.dob, inf: null });
+    Sim.pnr.logChange('ON', infLast + '/' + inf.first + ' (INF)');
   }
   /* عدّاد المجموعة: كل اسم مسجل بيقلّل الباقي وبيزوّد عدّاد الأسماء */
   if (Sim.pnr.group){
@@ -6049,14 +6069,15 @@ function cmdHE(entry){
   const e = ENTRY_BY_CODE[code] || ENTRIES.find(x => x.handler === code);
   if (!e) return bad('NO HELP FOR THIS ENTRY', '');
   const status = e.status === 'v' ? 'VERIFIED' : e.status === 'p' ? 'FORMAT VERIFIED' : 'NOT VERIFIED';
+  const w = (txt, ind) => wrap80(String(txt || ''), ind);
   return ok([
     'HE ' + e.code,
     '',
-    e.code + '  -  ' + e.en.toUpperCase(),
-    'SYNTAX   ' + e.syn,
-    'EXAMPLE  ' + e.ex,
-    'STATUS   ' + status + '  (' + e.srcName + ')',
-    'NOTE     ' + wrap80(e.note, '         ')
+    e.code + '  -  ' + w(e.en.toUpperCase(), '      '),
+    'SYNTAX   ' + w(e.syn, '         '),
+    'EXAMPLE  ' + w(e.ex, '         '),
+    'STATUS   ' + w(status + '  (' + e.srcName + ')', '         '),
+    'NOTE     ' + w(e.note, '         ')
   ].join('\n'));
 }
 
@@ -6224,9 +6245,15 @@ function pricePnr(entry, withTst){
   L.push('');
   const dstr = ddmmm(simNow()) + String(simNow().getFullYear()).slice(2);
   const rt = Sim.pnr.segments.length > 1;
-  L.push(cur + ' ' + tstFare.base.toFixed(2).padStart(9) + '      ' + dstr + itf.construction);
+  /* سطر البناء بيفضل مرصوف زي أماديوس؛ لو عدّى 80 عمود البناء بينزل سطر تحته */
+  const wrapTst = (txt, ind) => (typeof wrap80 === 'function') ? wrap80(txt, ind) : txt;
+  const consHead = cur + ' ' + tstFare.base.toFixed(2).padStart(9) + '      ' + dstr;
+  if ((consHead + itf.construction).length <= 80) L.push(consHead + itf.construction);
+  else { L.push(consHead); L.push(wrapTst(itf.construction, '      ')); }
   const taxLine = fare.taxes.map(t => cur + ' ' + t.amount.toFixed(2).padStart(8) + '-' + t.code).join('   ');
-  L.push(cur + ' ' + fare.taxTotal.toFixed(2).padStart(9) + '   XT ' + taxLine);
+  const taxHead = cur + ' ' + fare.taxTotal.toFixed(2).padStart(9) + '   XT ';
+  if ((taxHead + taxLine).length <= 80) L.push(taxHead + taxLine);
+  else { L.push(taxHead.trimEnd()); L.push(wrapTst(taxLine, '             ')); }
   /* نوع مسافر واحد = سطر واحد زي الأول. أنواع مختلفة = سطر لكل نوع وبعده الإجمالي */
   const ptcGroups = [];
   idxList.forEach((i, k) => {
@@ -6508,14 +6535,15 @@ function cmdTQT(entry){
   });
   L.push('TOTAL ' + f.currency + ' ' + t.total.toFixed(2).padStart(11));
   L.push('GRAND TOTAL ' + f.currency + ' ' + t.total.toFixed(2).padStart(11));
-  if (t.construction) L.push(t.construction);
+  const wrapLine = (txt, ind) => (typeof wrap80 === 'function') ? wrap80(txt, ind) : txt;
+  if (t.construction) L.push(wrapLine(t.construction, '      '));
   else {
     const legs = t.segments;
     const half = (f.base / Math.max(1, legs.length)).toFixed(2);
     const cons = legs.length > 1
       ? legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + half + ' ' + legs[1].al + ' ' + legs[1].dst + half
       : legs[0].org + ' ' + legs[0].al + ' ' + legs[0].dst + ' ' + f.base.toFixed(2);
-    L.push(cons + 'NUC' + f.base.toFixed(2) + 'END ROE1.00');
+    L.push(wrapLine(cons + 'NUC' + f.base.toFixed(2) + 'END ROE1.00', '      '));
   }
   /* عناصر التذكرة اللي على الحجز بتطلع تحت الـTST زي العرض الحقيقي */
   Sim.pnr.numbered().filter(e => e.kind === 'fare' && /^(?:FE|FM|FP|FV)\s/.test(String((e.ref && e.ref.text) || '')))
@@ -7210,23 +7238,8 @@ function extraEntry(entry){
     if (!Sim.pnr || !P.tst) return bad('NO TST IN THE PNR - PRICE FIRST (FXP)');
     return ok('TICKET VALIDATION PASSED - NOTHING ISSUED');
   }
-  if ((m = /^NM(\d+)([A-Z]+)\/([A-Z ]+?)\((CHD|INF)\/([^)]+)\)$/.exec(entry))){
-    const res = cmdNM('NM' + m[1] + m[2] + '/' + m[3]);
-    if (res.cls === 'err') return res;
-    if (Sim.pnr && P.names.length){
-      const n = P.names[P.names.length - 1];
-      if (m[4] === 'CHD'){ n.ptc = 'CHD'; n.dob = m[5]; }
-      else {
-        /* الرضيع بيبقى اسم لوحده في الحجز (اسم تاني بنفس اللقب)، مش علامة على اسم البالغ.
-           الصيغة: (INF/<اسم الرضيع>/<تاريخ الميلاد>) */
-        const dm = /^(.*?)\/(\d{2}[A-Z]{3}\d{2})$/.exec(m[5]);
-        const infFirst = dm ? dm[1] : m[5];
-        const dob = dm ? dm[2] : null;
-        P.names.push({ last: n.last, first: infFirst, title: '', ptc: 'INF', dob, inf: null });
-      }
-    }
-    return ok(P.display(), res.explain);
-  }
+  /* الأسماء كلها بقت في cmdNM: البالغ والطفل والرضيع بصيغتهم الموثقة.
+     كان هنا مسار قديم بيكرر نفس الشغل وبيقرا صيغة الرضيع غلط، فاتشال. */
   if ((m = /^AP([A-Z]{3})-(.+)$/.exec(entry))){
     if (!P) return noPnr();
     P.contacts.push({ kind: 'AP', text: m[1] + '-' + m[2] });
@@ -7808,8 +7821,10 @@ function groupTstEntry(entry, P){
     if ((m = /^I([A-Z]{3})([\d.]+)$/.exec(tok))){ t.currency = m[1]; t.gBase = Number(m[2]); touched = true; }
     else if ((m = /^I([\d.]+)$/.exec(tok))){ t.gBase = Number(m[1]); touched = true; }
     else if ((m = /^E([\d.]+)$/.exec(tok))){ t.gEq = Number(m[1]); touched = true; }
-    else if ((m = /^X([\d.]+)([A-Z]{2})$/.exec(tok))){
-      (t.gTaxes || (t.gTaxes = [])).push({ code: m[2], amount: Number(m[1]) }); touched = true;
+    else if ((m = /^X([\d.]+)([A-Z]{2,3})$/.exec(tok))){
+      /* الكارت الموثّق بيكتب الضريبة ملزوقة: X1200YQ و X130LYR — الكود آخر حرفين */
+      const code = m[2].slice(-2);
+      (t.gTaxes || (t.gTaxes = [])).push({ code, amount: Number(m[1]) }); touched = true;
     }
     else if ((m = /^B([A-Z0-9]{3,})$/.exec(tok))){ t.gBasis = m[1]; touched = true; }
     else if ((m = /^A(\d+)([A-Z]{2})$/.exec(tok))){ t.gBag = m[1] + m[2]; touched = true; }
@@ -7844,7 +7859,22 @@ function groupTstEntry(entry, P){
     'راجع الأرقام على TST قبل ما تقفل الترانزاكشن.');
 }
 
+/* حجز المجموعة مابيتسعّرش أوتوماتيك: TTK هو اللي بيبني TST المجموعة بإيد الوكيل،
+   فلو مفيش TST على حجز مجموعة بنبدأ بواحد فاضي وبعدها الحقول بتتملي. */
+function blankGroupTst(P){
+  const seg = (P.segments || [])[0];
+  const fare = seg ? fareFor(seg.org, seg.dst, seg.cls) : null;
+  return {
+    number: 'TST00001', currency: (fare && fare.currency) || 'EGP', created: ddmmm(simNow()),
+    lastTkt: (typeof lastTktDate === 'function') ? lastTktDate() : ddmmm(simNow()),
+    od: seg ? seg.org + seg.dst : '', mode: 'I',
+    fare: { basis: '', base: 0, taxes: [], taxTotal: 0, total: 0, bag: '' },
+    segments: (P.segments || []).slice()
+  };
+}
+
 function cmdTTK(entry, P){
+  if (P.groupName && !P.tst) P.tst = blankGroupTst(P);
   if (!P.tst) return bad('NO TST', 'مفيش TST. لازم تسعّر الأول (FXP) قبل تعديل الـ TST.');
   const t = P.tst;
   if (P.groupName){ const g = groupTstEntry(entry, P); if (g) return g; }
@@ -8476,7 +8506,8 @@ function cmdTRFT(entry, P){
       '  ' + padMoney(rec.currency, t.refund, 10));
   });
   L.push('TOTAL TAX REFUND ' + padMoney(rec.currency, rec.taxRefund, 12));
-  L.push('TRFU/TU<n><amount> لتعديل ضريبة · TRFU/TX<n> لحذفها · TRFU/TA<amount><code> لإضافتها');
+  L.push('TRFU/TU<n><amount> لتعديل ضريبة · TRFU/TX<n> لحذفها');
+  L.push('TRFU/TA<amount><code> لإضافتها');
   return ok(L.join('\n'), 'ده سجل الضرايب القابلة للاسترداد. كل ضريبة ليها رقم، وبتتعدّل برقمها.');
 }
 
@@ -8668,7 +8699,11 @@ function cmdTRDC(entry, P){
     if (tsm.voided) return notAvail('الـEMD ' + tsm.emd + ' ملغي بالفعل.');
     if (tsm.refunded) return notAvail('الـEMD ' + tsm.emd + ' اتعمل له استرداد، فمينفعش يتلغي.');
     tsm.voided = true;
-    P.extraLines = (P.extraLines || []).map(x => String(x.text || '').indexOf(tsm.emd) >= 0
+    tsm.voidedEmd = tsm.emd;
+    /* الـEMD الملغي مش مستند ساري: الـTSM يرجع OPEN عشان يتصدر له EMD جديد */
+    tsm.issued = false;
+    tsm.emd = null;
+    P.extraLines = (P.extraLines || []).map(x => String(x.text || '').indexOf(tsm.voidedEmd) >= 0
       ? { text: String(x.text).replace(/^EMD /, 'EMD VOID ') } : x);
     ev('TRDC', { emd: tsm.emd });
     return ok('OK - DOCUMENT(S) CANCELLED',
@@ -8921,13 +8956,14 @@ function cmdOS(entry){
 
 /* ---------- قائمة المساعدة ---------- */
 function ssrHelp(){
+  const w = (txt, ind) => (typeof wrap80 === 'function') ? wrap80(txt, ind) : txt;
   const L = ['SSR CODES IN THIS BUILD'];
-  L.push('MEALS   ' + SSR_MEALS.join(' '));
-  L.push('WHEEL   ' + SSR_WCH.join(' '));
-  L.push('SERVICE ' + SSR_NEEDS_TEXT.join(' '));
-  L.push('APIS    DOCS DOCO DOCA   CONTACT CTCM CTCE CTCR   FQTV FQTS FQTU FQTR');
-  L.push('GRAMMAR SR<code>[airline][status+count][-text][/S<seg>][/P<pax>]   SR*<code> (airline at ET)');
-  L.push('STATUS  ' + SSR_STATUS.join(' '));
+  L.push(w('MEALS   ' + SSR_MEALS.join(' '), '        '));
+  L.push(w('WHEEL   ' + SSR_WCH.join(' '), '        '));
+  L.push(w('SERVICE ' + SSR_NEEDS_TEXT.join(' '), '        '));
+  L.push(w('APIS    DOCS DOCO DOCA   CONTACT CTCM CTCE CTCR   FQTV FQTS FQTU FQTR', '        '));
+  L.push(w('GRAMMAR SR<code>[airline][status+count][-text][/S<seg>][/P<pax>]   SR*<code> (airline at ET)', '        '));
+  L.push(w('STATUS  ' + SSR_STATUS.join(' '), '        '));
   L.push('OSI     OS<airline> <text>');
   L.push('SEATS   SM<segment line> · ST/<seat>/P<n>/S<segment line>');
   return ok(L.join('\n'));
@@ -9063,6 +9099,32 @@ function practiceSeatEntry(entry,p){
     Sim.lastSeatMap=null;
     return renderTrainingMap({...flight,cls:m[3],dt:date,org:m[5],dst:m[6]},null,0);
   }
+  /* SX — إلغاء طلبات الكراسي. SX لوحده بيلغي الكل، و/S<أرقام السيجمنت> بيحدد.
+     الـTSM اللي لسه مااتصدرش بيمشي مع طلب الكرسي، زي XE على الـSSR. */
+  if (/^SX(?:\/|$)/.test(entry)){
+    if (!p) return noPnr();
+    const segSel = /\/S([\d,\-]+)/.exec(entry);
+    const wanted = segSel ? tsmSelect(segSel[1]) : null;
+    const seatEls = (p.ssrs || []).filter(el => el.practiceSeat || /^SSR RQST /.test(String(el.text || '')));
+    const segOf = el => Number(el.practiceSeat ? el.practiceSeat.segNum : ((/\/S(\d+)/.exec(String(el.text || '')) || [])[1] || 0));
+    const targets = wanted ? seatEls.filter(el => wanted.indexOf(segOf(el)) >= 0) : seatEls;
+    if (!targets.length)
+      return bad('NO SEAT SELECTION', 'مفيش طلب كرسي على الحجز (أو على السيجمنت اللي حددته) يتلغي. طلب الكرسي بيتعمل بـ ST/16A أو ST/W/P1.');
+    const linked = targets.map(el => (p.tsms || []).find(t => el.sid != null && t.ssrSid === el.sid)).filter(Boolean);
+    const issued = linked.find(t => t.emd);
+    if (issued) return bad('SERVICE HAS AN ISSUED EMD');
+    targets.forEach(el => { const i = p.ssrs.indexOf(el); if (i >= 0) p.ssrs.splice(i, 1); });
+    if (linked.length){
+      const gone = new Set(linked.map(t => t.n));
+      p.tsms = (p.tsms || []).filter(t => !gone.has(t.n));
+      p.tsms.forEach((t, i) => { t.n = i + 1; });
+    }
+    ev('SX', { seats: targets.length });
+    return ok(p.display(),
+      targets.length + ' طلب كرسي اتلغى من الحجز' + (linked.length ? ' والـTSM اللي كان متعلق بيه اتشال معاه' : '') +
+      '. الكرسي نفسه بيفضل متاح لغيره لحد ما حد يحجزه.');
+  }
+
   if (!/^ST(?:\/|\b)/.test(entry)) return null;
   m=/^ST\/(RQST\/)?(\d{1,3}[A-F]+|WF|[WABFTE])(?:\/P([1-9][0-9]*(?:,[1-9][0-9]*)*))?(?:\/S([1-9][0-9]*))?$/.exec(entry);
   if (!m) return bad('INVALID FORMAT','Use ST/<seat>/P<number>/S<segment line>.');
@@ -9161,18 +9223,21 @@ function cmdFXK(entry, P){
     }
   });
   L.push('');
-  L.push('FWK<n> لحجز وتسعير الخدمة · FXK/S<seg> · FXK/P<pax> · FXK/G-BG للشنط بس · FXK/SPD مع الوصف');
+  L.push('FWK<n> لحجز وتسعير الخدمة · FXK/S<seg> · FXK/P<pax>');
+  L.push('FXK/G-BG للشنط بس · FXK/SPD مع الوصف');
   return ok(L.join('\n'),
     'ده كتالوج الخدمات اللي الشركة بتبيعها على السيجمنت ده، بالسعر. FWK1 بيحجز الخدمة ويعمل لها TSM، وبعدها TTP/TTM بيصدر التذكرة والـ EMD مع بعض.');
 }
 
 /* FWK — حجز وتسعير خدمة من الكتالوج */
 function cmdFWK(entry, P){
+  if (!P) return noPnr();
   const m = /^FWK(\d{1,2})$/.exec(entry);
   if (!m) return bad('INVALID FORMAT', 'FWK<رقم السطر من FXK> — مثال: FWK1');
   const item = BAG_CAT.find(x => x.n === Number(m[1]));
   if (!item) return bad('INVALID SERVICE LINE', 'رقم السطر مش موجود. اكتب FXK الأول وشوف الأسطر.');
-  const seg = P.segments[item.seg - 1];
+  const seg = P.segments[item.seg - 1] || P.segments[0];
+  if (!seg) return bad('NEED SEGMENT', 'الكتالوج بيتسعّر على سيجمنت. مفيش سيجمنت على الحجز — اعمل AN وSS الأول، وبعدها FXK.');
   const text = 'SSR ' + item.code + ' ' + seg.al + ' HK1 ' + (item.code === 'XBAG' ? 'PDBG-10KGS-60X80X50' : item.desc.replace(/ /g, '-')) + '/S' + item.seg;
   const el = { text: text };
   P.ssrs.push(el);
@@ -9212,7 +9277,7 @@ function tsmBlock(P, t){
   L.push('TOTAL      ' + money(t.cur, t.amount));
   const fops = (t.fops && t.fops.length) ? t.fops : [t.fop || 'NONREF'];
   fops.forEach(f => L.push('FP  ' + f));
-  L.push('EMD STATUS  ' + (t.voided ? 'VOID EMD ' + t.emd
+  L.push('EMD STATUS  ' + (t.voided ? 'VOID EMD ' + (t.voidedEmd || t.emd || '')
     : (t.refunded ? 'REFUNDED EMD ' + t.emd : (t.emd ? 'ISSUED EMD ' + t.emd : 'OPEN'))));
   return L.join('\n');
 }
@@ -9562,15 +9627,16 @@ function trainingSplitEntry(entry){
       Sim.split=null;
       return good(entry==='ER' ? tx.parent.display() : `${result.out} SP-${tx.child.locator}`);
     }
-    return bad('CHECK FORMAT',tx.phase==='child'?'Enter RF, then EF to file the associate PNR.':'Enter RF, then ET or ER to complete the parent PNR.');
+    return bad('CHECK FORMAT',tx.phase==='child'?'اكتب RF الأول، وبعدها EF لحفظ الـPNR التابع.':'اكتب RF الأول، وبعدها ET أو ER لإتمام الـPNR الأصلي.');
   }
-  if (entry==='EF') return bad('CHECK FORMAT','EF files the associate PNR during a split.');
+  if (entry==='EF') return bad('CHECK FORMAT','EF بيحفظ الـPNR التابع (associate) جوه عملية تقسيم. مفيش تقسيم مفتوح دلوقتي، فمفيش حاجة تتحفظ.');
   if (!/^SP(?:[0-9]|\s)/.test(entry)) return null;
   const m=/^SP\s*([1-9]\d*(?:[-,][1-9]\d*)*)$/.exec(entry);
   if (!m) return bad('INVALID FORMAT');
   const p=Sim.pnr;
   if (!p || !p.saved || !p.locator) return noPnr();
-  if (p.ticketed || p.tst || p.manualTickets?.length || p.svcs?.length) return bad('CHECK FORMAT','This batch only covers an unticketed, unpriced split with shared air segments.');
+  if (p.ticketed || p.tst || p.manualTickets?.length || p.svcs?.length)
+    return bad('CHECK FORMAT','التقسيم في النسخة دي للحجوزات اللي لسه مااتسعرتش ومااتصدرتش بس (بسيجمنتس مشتركة). الحجز ده متسعّر أو مصدر، فالتقسيم مش مبني هنا — ده حد المحاكي مش قاعدة أماديوس.');
   const selected=splitIndexes(m[1]);
   if (!selected || selected.some(n=>!p.names[n-1])) return bad('INVALID PASSENGER');
   const rest=p.names.map((_,i)=>i+1).filter(i=>!selected.includes(i));
