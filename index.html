@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 174 -->
+<!-- AMADEUS-SIM BUILD 175 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7393,7 +7393,7 @@ function cmdTTP(entry){
 /* ---------------- XE : إلغاء عناصر ---------------- */
 function cmdXE(entry){
   if (!Sim.pnr) return noPnr();
-  const m = /^XE\s*(\d+(?:\s*[-,]\s*\d+)*)$/.exec(entry);
+  const m = /^XE\s*(\d+(?:\s*(?:-|,)\s*\d+)*)$/.exec(entry);
   if (!m) return bad('CHECK FORMAT', 'صيغة الإلغاء: XE + رقم العنصر. مثال: XE2 أو XE3-5 أو XE2,5');
   const nums = [];
   m[1].split(',').forEach(raw => {
@@ -9164,7 +9164,9 @@ function fxeBlock(P, n, stored){
   const tk = n.tk, cur = n.cur;
   const L = [];
   L.push('01 ' + docOwnerLabel(P, tk));
-  L.push('NO REBOOKING REQUIRED FOR LOWEST AVAILABLE FARE');
+  /* السطر ده معناه: مفيش فرق ولا غرامة — لو فيه أي رقم يتحصّل أو يترد، مكانه مش هنا */
+  if (!n.balance && !n.taxBalance && !n.penalty && !n.grand)
+    L.push('NO REBOOKING REQUIRED FOR LOWEST AVAILABLE FARE');
   L.push('LAST TKT DTE ' + lastTktDate() + ' -');
   L.push('FARE FAMILIES:    (ENTER FQFn FOR DETAILS, FXY FOR UPSELL)');
   L.push('SERVICE MAY HAVE CHANGED - PLEASE CHECK NEW CONTRACT');
@@ -9916,8 +9918,12 @@ function processRefund(P, rec, how){
     setDocCoupons(P, tk.num, tk.coupons.map(c => c.status || 'O'));
   }
   /* خط FA بيتحول ET→ER لما المستند كله يبقى مسترد — سواء مرة واحدة أو كوبون ورا كوبون */
+  /* المقارنة بالأرقام: رقم المستند على السطر ممكن يكون بالشرطة (077-…) والمخزّن من غيرها */
+  const refDigits = String((tk && tk.num) || '').replace(/\D/g, '');
   if (P.fareLines && tk && (!rec.couponList || tk.refunded)) P.fareLines.forEach(l => {
-    if (String(l.text || '').indexOf(tk.num) >= 0) l.text = String(l.text).replace('/ET', '/ER');
+    const txt = String(l.text || '');
+    if (!refDigits || txt.replace(/\D/g, '').indexOf(refDigits) < 0) return;
+    l.text = txt.replace('/ET', '/ER');
   });
   /* نسجّل إن الغرامة اتخصمت على المستند ده، عشان ما تتخصمش تاني على كوبون تاني */
   if (rec.penalty){
