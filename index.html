@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 123 -->
+<!-- AMADEUS-SIM BUILD 126 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6787,6 +6787,21 @@ function cmdTTP(entry){
   ]));
   /* نسجّل مستند التذكرة بدري، عشان يفضل معروض بـ TWD حتى لو الـTST اتشال بعد تغيير تاريخ */
   if (typeof ticketOf === 'function'){ P.eticket = null; ticketOf(P); }
+  /* كوبون اترد قبل كده مابيرجعش حي في تذكرة الإصدار الجديد:
+     التبادل بعد استرداد كوبون بيسيب الكوبون ده R، وإلا العميل ياخد فلوسه مرتين. */
+  if (P.eticket && P.oldTicket && (P.oldTicket.coupons || []).length === (P.eticket.coupons || []).length){
+    let carried = false;
+    (P.oldTicket.coupons || []).forEach((c, i) => {
+      if (c && (c.status === 'R' || c.status === 'V') && P.eticket.coupons[i] && P.eticket.coupons[i].status !== c.status){
+        P.eticket.coupons[i].status = c.status;
+        carried = true;
+      }
+    });
+    if (carried){
+      P.eticket.refunded = P.eticket.coupons.every(c => c.status === 'R');
+      if (typeof setDocCoupons === 'function') setDocCoupons(P, P.eticket.num, P.eticket.coupons.map(c => c.status || 'O'));
+    }
+  }
   const still = names.map((_, i) => i + 1).filter(i => !P.issuedPax[i]);
   P.ticketComplete = still.length === 0;
   /* رضيع لوحده: مفيش مصدر لنص الرفض، فبنطبع ملاحظة تدريب واضحة فوق النتيجة */
@@ -7652,6 +7667,14 @@ function whoLabelOf(P, pax){
   const who = P.names[Number(pax || 1) - 1];
   return who ? ((who.last || '') + '/' + (who.first || '') + (who.title ? ' ' + who.title : '')).trim() : paxLabelOf(P);
 }
+/* صاحب المستند: المسافر اللي التذكرة دي بتاعته، مش أول اسم في الحجز */
+function docOwnerLabel(P, tk){
+  if (!P || !tk) return paxLabelOf(P);
+  const id = (typeof normalizeTicketNumber === 'function') ? normalizeTicketNumber(tk.num) : String(tk.num || '');
+  const own = (P.tickets || []).find(x => ((typeof normalizeTicketNumber === 'function') ? normalizeTicketNumber(x.num) : String(x.num || '')) === id);
+  const who = own ? P.names[own.pax - 1] : null;
+  return who ? ((who.last || '') + '/' + (who.first || '') + (who.title ? ' ' + who.title : '')).trim() : paxLabelOf(P);
+}
 function paxLabelOf(P){
   if (!P || !P.names.length) return '';
   const n = P.names[0];
@@ -8113,12 +8136,29 @@ function issueExchange(P, ending){
   const old = tk;
   const serial = (Number(old.num.replace(/\D/g, '').slice(-10)) + 1);
   const newNum = old.airline + '-' + String(serial).padStart(10, '0');
-  const adc = t.exchTotal || 0;
+  const adcRaw = t.exchTotal || 0;
+  /* المستند بيتسعّر بنسبة نوع المسافر: تبادل تذكرة رضيع مش بيتحاسب بأجرة البالغ.
+     الضرايب كاملة زي الإصدار العادي، والغرامة زي ما هي. */
+  const ownerRec0 = (P.tickets || []).find(x => ((typeof normalizeTicketNumber === 'function') ? normalizeTicketNumber(x.num) : String(x.num || '')) === ((typeof normalizeTicketNumber === 'function') ? normalizeTicketNumber(old.num) : String(old.num || '')));
+  const ownerPtc = ownerRec0 && P.names[ownerRec0.pax - 1] ? paxPtc(P.names[ownerRec0.pax - 1]) : 'ADT';
+  const ptcMul = (typeof PTC_MUL !== 'undefined' && PTC_MUL[ownerPtc] != null) ? PTC_MUL[ownerPtc] : 1;
+  /* التحصيل الزيادة = أجرة التذكرة الجديدة + الغرامة. لو الـTST متحوّل لتبادل من غير
+     ما حدد مبلغ (TTK/EXCH بيسيب exchTotal صفر)، التذكرة الجديدة لازم تاخد قيمتها الحقيقية
+     من الأجرة — مستند جديد بعمر ما بيطلع بصفر. */
+  const fareTotal = (t.fare && t.fare.total) || 0;
+  const changeFee = Math.max(0, Math.round((adcRaw - fareTotal) * 100) / 100);
+  const scaledBase = Math.round(((t.fare && t.fare.base) || 0) * ptcMul * 100) / 100;
+  const adc = ptcMul === 1
+    ? Math.round((fareTotal + changeFee) * 100) / 100
+    : Math.round((scaledBase + ((t.fare && t.fare.taxTotal) || 0) + changeFee) * 100) / 100;
+  /* الكوبون اللي اترد قبل التبادل بيفضل R — مش E — والتذكرة الجديدة بتاخده R كمان،
+     وإلا الكوبون ده يترد مرتين: مرة في المستند القديم ومرة في الجديد. */
+  const refundedIdx = (old.coupons || []).map((c, i) => (c && c.status === 'R') ? i : -1).filter(i => i >= 0);
   P.oldTicket = Object.assign({}, old, {
-    coupons: old.coupons.map(c => Object.assign({}, c, { status: 'E' })),
+    coupons: old.coupons.map(c => Object.assign({}, c, { status: (c && c.status === 'R') ? 'R' : 'E' })),
     fareLetter: 'R'
   });
-  setDocCoupons(P, old.num, P.oldTicket.coupons.map(c => 'E'));
+  setDocCoupons(P, old.num, P.oldTicket.coupons.map(c => c.status));
   P.oldTicket.foLine = null;
 
   const nt = {
@@ -8126,9 +8166,10 @@ function issueExchange(P, ending){
     coupons: P.segments.map((s, i) => {
       const dt = s.dt instanceof Date ? s.dt : (parseDDMMM(s.dt) || simNow());
       return { n: i + 1, org: s.org, dst: s.dst, al: s.al, flt: s.flt, cls: s.cls,
-               dt: ddmmm(dt), dep: s.dep || '0900', basis: t.fare.basis, bag: t.fare.bag, status: 'O' };
+               dt: ddmmm(dt), dep: s.dep || '0900', basis: t.fare.basis, bag: t.fare.bag,
+               status: refundedIdx.indexOf(i) >= 0 ? 'R' : 'O' };
     }),
-    base: t.fare.base, taxes: (t.exchTaxes || []).filter(x => x.letter === 'X'),
+    base: ptcMul === 1 ? t.fare.base : scaledBase, taxes: (t.exchTaxes || []).filter(x => x.letter === 'X'),
     taxTotal: (t.exchTaxes || []).filter(x => x.letter === 'X').reduce((a, x) => a + x.amount, 0),
     total: adc, currency: t.currency, basis: t.fare.basis, issued: dmy(), office: OFFICE,
     fop: 'O/' + old.fop, fopOld: old.fop, fareLetter: 'R', adc: adc === 0 ? 'NOADC' : null,
@@ -8143,6 +8184,20 @@ function issueExchange(P, ending){
   /* التذكرة الجديدة مطابقة لخط السفر الحالي، فعلامة إعادة الإصدار بتتشال */
   nt.needsReissue = false;
   P.reissueRequired = false;
+  /* المستند الجديد بياخد حاله كوبوناته في docStatus، عشان العرض والاسترداد يقرّوا نفس الحالة */
+  setDocCoupons(P, newNum, nt.coupons.map(c => c.status || 'O'));
+  nt.refunded = nt.coupons.every(c => c.status === 'R');
+  /* السجل بيمسك المستند الساري: رقم التذكرة الجديد مكان القديم */
+  {
+    const ownRec = (P.tickets || []).find(x => normalizeTicketNumber(x.num) === normalizeTicketNumber(old.num));
+    const paxNo = ownRec ? ownRec.pax : 1;
+    P.tickets = (P.tickets || []).filter(x => normalizeTicketNumber(x.num) !== normalizeTicketNumber(old.num));
+    P.tickets.push({ pax: paxNo, num: newNum, amount: nt.total, ptc: ownRec ? ownRec.ptc : 'ADT',
+      segs: P.numbered().filter(el => el.kind === 'seg' && !el.ref.arnk).map(el => el.num) });
+    if (!(P.ticketNumbers || []).some(n => normalizeTicketNumber(n) === normalizeTicketNumber(newNum))) P.ticketNumbers.push(newNum);
+    P.issuedPax = P.issuedPax || {};
+    P.issuedPax[paxNo] = newNum;
+  }
   P.eticket = nt;
   P.ticketed = true;
   if (typeof ticketOf === 'function') ticketOf(P);
@@ -8151,9 +8206,26 @@ function issueExchange(P, ending){
   if (t) t.exchanged = true;
 
   const segRange = 'S1-' + P.segments.length;
+  /* لو فيه مسافرين تانيين على السجل، سطور مستنداتهم بتفضل — التبادل بيخص مستند واحد بس */
+  const others = (P.fareLines || []).filter(l => {
+    const x = String(l.text || '');
+    return x.indexOf(old.num) < 0 && !/^FO /.test(x);
+  });
+  const othersHaveFA = others.some(l => /^FA /.test(String(l.text || '')));
+  if (othersHaveFA){
+    P.fareLines = others.concat([
+      { text: (ownerPtc === 'INF' ? 'FA INF ' : 'FA PAX ') + newNum + '/ET' + (P.segments[0] ? P.segments[0].al : old.airline) + '/' + nt.currency + nt.total.toFixed(2) + '/' +
+          nt.issued + '/' + OFFICE + '/71212' + '\n    ' + '960/' + segRange },
+      { text: 'FO ' + P.foLine }
+    ]);
+    return good(P.display(),
+      'التذكرة الجديدة اتصدرت برقم ' + newNum + '. التذكرة القديمة بقت FO، وكوبوناتها E. ' +
+      'سطور مستندات المسافرين التانيين فضلت زي ما هي. التحصيل الزيادة: ' + money(nt.currency, nt.total) + '.' +
+      (refundedIdx.length ? ' الكوبون اللي اترد قبل التبادل (' + refundedIdx.map(i => i + 1).join(', ') + ') فضل مسترد في التذكرة الجديدة كمان، فمينفعش يترد تاني.' : ''));
+  }
   P.fareLines = [
     /* نفس شكل الإصدار العادي: المكتب ورقم الوكيل، ومش placeholder */
-    { text: 'FA PAX ' + newNum + '/ET' + (P.segments[0] ? P.segments[0].al : old.airline) + '/' + nt.currency + nt.total.toFixed(2) + '/' +
+    { text: (ownerPtc === 'INF' ? 'FA INF ' : 'FA PAX ') + newNum + '/ET' + (P.segments[0] ? P.segments[0].al : old.airline) + '/' + nt.currency + nt.total.toFixed(2) + '/' +
         nt.issued + '/' + OFFICE + '/71212' + '\n    ' + '960/' + segRange },
     { text: 'FB PAX 0000000000 TTP/RT OK ETICKET/' + segRange },
     { text: 'FE PAX ' + (nt.refundable ? 'REFUNDABLE' : 'NONREF') + ' RESTRICTIONS APPLY' },
@@ -8164,7 +8236,8 @@ function issueExchange(P, ending){
   ];
   return good(P.display(),
     'التذكرة الجديدة اتصدرت برقم ' + newNum + '. التذكرة القديمة بقت FO، وكوبوناتها كلها E. ' +
-    'التحصيل الزيادة: ' + money(nt.currency, nt.total) + '. الإصدار هنا بنهاية ' + ending + ' حسب السوق/الإعداد.');
+    'التحصيل الزيادة: ' + money(nt.currency, nt.total) + '. الإصدار هنا بنهاية ' + ending + ' حسب السوق/الإعداد.' +
+    (refundedIdx.length ? ' الكوبون اللي اترد قبل التبادل (' + refundedIdx.map(i => i + 1).join(', ') + ') فضل مسترد في التذكرة الجديدة كمان، فمينفعش يترد تاني.' : ''));
 }
 
 /* ---------- ATC ---------- */
@@ -8197,7 +8270,7 @@ function atcNumbers(P){
 function fxeBlock(P, n, stored){
   const tk = n.tk, cur = n.cur;
   const L = [];
-  L.push('01 ' + paxLabelOf(P));
+  L.push('01 ' + docOwnerLabel(P, tk));
   L.push('NO REBOOKING REQUIRED FOR LOWEST AVAILABLE FARE');
   L.push('LAST TKT DTE ' + lastTktDate() + ' -');
   L.push('FARE FAMILIES:    (ENTER FQFn FOR DETAILS, FXY FOR UPSELL)');
@@ -8578,7 +8651,14 @@ function emdRefundRecord(P, e){
     issued: ddmmm(simNow()) + String(simNow().getFullYear()).slice(2), doc: e.num, cpns: 1,
     farePaid: Number(t.amount || 0), fareUsed: 0, taxRefund: 0, penalty: 0, commission: 0,
     fop: t.fop || 'NONREF', currency: t.cur || 'EGP', atc: false,
-    taxes: [], edited: {}, processed: false, remark: null, waiver: null, intl: false
+    taxes: [], edited: {}, processed: false, remark: null, waiver: null,
+    /* داخلي/دولي من دولة المطارين، مش من حرف في الكود */
+    intl: (function(){
+      const A = (typeof AIRPORTS !== 'undefined') ? AIRPORTS : {};
+      const o = A[t.org], d = A[t.dst];
+      if (!o || !d || !o.country || !d.country) return true;
+      return o.country !== d.country;
+    })()
   };
 }
 
@@ -8623,7 +8703,14 @@ function cmdTRF(entry, P){
       'ده سجل استرداد الـEMD ' + emdHit.num + '. مستند الخدمة بيتعامل لوحده عن التذكرة: المبلغ كامل، ومفيش ضرايب ولا غرامة إلغاء. ' +
       'TRFP ينفّذ. (المسار ده اختيارنا في المحاكي — مش صيغة موثّقة.)');
   }
-  /* اختيار المستند: /P<رقم المسافر> أو /L<رقم سطر FA> أو التذكرة الوحيدة على الحجز */
+  /* اختيار المستند: رقم التذكرة نفسه، أو /P<رقم المسافر>، أو /L<رقم سطر FA>، أو التذكرة الوحيدة على الحجز */
+  let numSel = null;
+  if (bare){
+    const want = bare[1];
+    const known = (P.ticketNumbers || []).some(x => ((typeof normalizeTicketNumber === 'function') ? normalizeTicketNumber(x) : String(x)) === ((typeof normalizeTicketNumber === 'function') ? normalizeTicketNumber(want) : String(want)));
+    if (!known) return bad('TICKET NOT FOUND', 'رقم التذكرة ' + want + ' مش على الحجز. اعرض الحجز (RT) وشوف أرقام المستندات.');
+    numSel = want;
+  }
   const paxSel = /\/P(\d+)/.exec(raw);
   const lineSel = /\/L(\d+)/.exec(raw);
   let tk = null;
@@ -8638,6 +8725,7 @@ function cmdTRF(entry, P){
     if (num) tk = ticketOf(P, num[1]);
     if (!tk) return bad('TICKET NOT FOUND', 'السطر ' + lineSel[1] + ' مش سطر رقم تذكرة.');
   }
+  if (!tk && numSel) tk = ticketOf(P, numSel);
   if (!tk) tk = ticketAnywhere(P);
   const opts = { atc: /\/ATC/.test(raw), full: /\/FULL/.test(raw), taxOnly: /\/TAX/.test(raw), emd: /\/EMD/.test(raw) };
   /* TRF/C<n> بيسدد كوبون واحد بس — مش المستند كله */
@@ -9628,8 +9716,10 @@ function emdBlock(P, e){
   const L = [];
   {
     const t = e.tsm;
+    /* المستند بيمثل المسافر اللي الخدمة عليه — مش أول اسم في الحجز */
+    const owner = P.names[Number(t.pax || 1) - 1] || P.names[0] || null;
     L.push('EMD   ' + e.n + '  TYPE P    ' + e.num + '  EMD-A CARR ' + t.al);
-    L.push('  1.' + (P.names[0] ? P.names[0].last + '/' + P.names[0].first + ' ' + (P.names[0].title || '') : 'PAX'));
+    L.push('  1.' + (owner ? owner.last + '/' + owner.first + ' ' + (owner.title || '') : 'PAX'));
     const grpE = t.rficGroup || 'C';
   L.push('RFIC-' + grpE + '/U   ' + (grpE === 'A' ? 'SEAT' : 'BAGGAGE'));
     L.push('   1. ' + rfiscTok(t) + ' ' + (t.desc || ''));
