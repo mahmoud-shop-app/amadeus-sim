@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 162 -->
+<!-- AMADEUS-SIM BUILD 163 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6582,15 +6582,42 @@ function carryFareFromTst(P, onlyIdx){
      مش مع كل السيجمنتات — الحالتين مقبولتين. */
   const alreadyLive = prevTst.fare.legShares.length === liveIdx.length;
   if (prevTst.fare.legShares.length !== airAll.length && !alreadyLive) return null;
-  const baseSh = prevTst.fare.legShares;
-  const shareAt = i => alreadyLive ? baseSh[liveIdx.indexOf(i)] : baseSh[i];
+  /* المستند بيحمل نصيب كل كوبون (أجرة + ضريبة) وقت الإصدار — أدق مصدر،
+     وبيشتغل مهما كان ترتيب أوامر التسعير. لو مش موجود بنرجع لأنصبة الـTST. */
+  const docCp = (P.eticket && P.eticket.coupons && P.eticket.coupons.length === airAll.length &&
+    P.eticket.coupons.every(c => c && c.amount != null)) ? P.eticket.coupons : null;
+  /* أنصبة التسعير الكامل بتتحفظ — تسعير سيجمنت مختار بيقرا منها بدل ما يصفّر الباقي */
+  const full = (P.fullShares && P.fullShares.length === airAll.length) ? P.fullShares : null;
+  const baseSh = docCp ? docCp.map(c => Number(c.amount || 0))
+    : (full && onlyIdx ? full : prevTst.fare.legShares);
+  /* الفهرسة بترتيب السيجمنت مش بترتيب الأمر: لو الأنصبة بطول خط السفر ناخدها بالفهرس،
+     ولو الأنصبة للسيجمنتات المختارة بس ناخدها بترتيب الاختيار. */
+  /* الـTST بيسجّل أنهي سيجمنتات أنصبته بتخصها (segPositions) — الفهرسة بتيجي منها
+     مهما كان ترتيب الأوامر. لو مش مسجّلة، بنفترض إنها بطول خط السفر. */
+  const tstIdx = (prevTst.segPositions && prevTst.segPositions.length === prevTst.fare.legShares.length &&
+    !(full && onlyIdx) && !docCp)
+    ? prevTst.segPositions.map(n => Number(n) - 1) : null;
+  const shareAt = i => {
+    if (tstIdx){ const p = tstIdx.indexOf(i); return p >= 0 ? Number(baseSh[p] || 0) : 0; }
+    if (onlyIdx){
+      if (prevTst.fare.legShares.length === airAll.length) return baseSh[i];
+      const p = onlyIdx.indexOf(i);
+      return p >= 0 ? baseSh[p] : 0;
+    }
+    return alreadyLive ? baseSh[liveIdx.indexOf(i)] : baseSh[i];
+  };
   const totalBase = baseSh.reduce((a, v) => a + Number(v || 0), 0) || 1;
   const liveBase = Math.round(liveIdx.reduce((a, i) => a + Number(shareAt(i) || 0), 0) * 100) / 100;
   const ratio = liveBase / totalBase;
   const prevTaxes = prevTst.fare.taxes || [];
   /* ضريبة المستند الجديد = نصيب السيجمنتات الحية، مقسومة على أكواد الضريبة بأكبر باقي
      عشان مجموع الأكواد يساوي الإجمالي بالقرش */
-  const wantTax = Math.round(Number(prevTst.fare.taxTotal || 0) * ratio * 100) / 100;
+  /* ضريبة المستند الجديد = مجموع حصص ضريبة الكوبونات الحية — حصة لكل كوبون
+     من `splitMoney` على أنصبة الأجرة، مش نسبة على الإجمالي. */
+  const taxSharesAll = docCp
+    ? docCp.map(c => Number(c.taxAmt || 0))
+    : splitMoney(Number((full && onlyIdx && P.fullTaxTotal != null) ? P.fullTaxTotal : (prevTst.fare.taxTotal || 0)), baseSh.map(v => Number(v || 0)));
+  const wantTax = Math.round(liveIdx.reduce((a, i) => a + Number(taxSharesAll[i] || 0), 0) * 100) / 100;
   const taxParts = splitMoney(wantTax, prevTaxes.map(t => Number(t.amount || 0)));
   const taxes = prevTaxes.map((t, i) => ({ code: t.code, amount: taxParts[i] }));
   const taxTotal = Math.round(taxes.reduce((a, t) => a + t.amount, 0) * 100) / 100;
@@ -6780,6 +6807,11 @@ function pricePnr(entry, withTst){
     L.push(tst.number + ' ' + OFFICE + ' ' + AGENT_SIGN + '/SU ' + ddmmm(simNow()) + ' I 0 LD ' + lastTktDate() + '  OD ' + tst.od);
   }
   Sim.lastFare = fare;
+  /* التسعير الكامل بيحفظ أنصبة كل سيجمنت — عشان /S يقدر يقراها بعد كده */
+  if (!selPos && fare.legShares && fare.legShares.length){
+    Sim.pnr.fullShares = fare.legShares.slice();
+    Sim.pnr.fullTaxTotal = Number(fare.taxTotal || 0);
+  }
   ev(withTst ? 'FXP' : 'FXX', { total, currency: cur, basis: fare.basis, pax });
   return ok(L.join('\n'),
     withTst
@@ -9599,6 +9631,12 @@ function cmdTRF(entry, P){
   const opts = { atc: /\/ATC/.test(raw), full: /\/FULL/.test(raw), taxOnly: /\/TAX/.test(raw), emd: /\/EMD/.test(raw) };
   /* TRF/C<n> بيسدد كوبون واحد بس — مش المستند كله */
   const cpSel = /\/C(\d+)/.exec(raw);
+  /* الموثّق: كوبون واحد بالمرة (/C<n>). أي صيغة تانية (C1C2 / C1,C2 / C1-2) بترفض
+     قبل أي تنفيذ — أخطر حاجة إنها كانت بتنجح وتسترد كوبون واحد بس. */
+  const cpAll = raw.match(/\/C(?!P)[^\/]*/g) || [];
+  if (cpAll.length > 1 || (cpAll.length === 1 && !/^\/C\d+$/.test(cpAll[0])))
+    return bad('CHECK FORMAT',
+      'TRF بيسترد كوبون واحد في المرة: TRF/C<n>. لو عايز كوبونين اعمل استرداد لكل واحد لوحده.');
   if (cpSel) opts.coupon = Number(cpSel[1]);
   const cp = /\/CP([\d.]+)([AP]?)/.exec(raw);
   if (cp) opts.penalty = Number(cp[1]);
