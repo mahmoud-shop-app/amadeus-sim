@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 188 -->
+<!-- AMADEUS-SIM BUILD 189 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7489,7 +7489,7 @@ function cmdXE(entry){
     const live = (Sim.pnr.tickets || []).filter(x => !(typeof ticketIsVoided === 'function' && ticketIsVoided(Sim.pnr, x.num))).length;
     /* ريكورد مصدَّر: مسموح تلغي آخر سيجمنت (تغيير التاريخ بيمشي كده)، والتذكرة بتتحول لمحتاجة إعادة إصدار.
        الرفض لريكورد فيه مستند ومش مصدَّر (EMD مثلاً). */
-    if (!left && live && !Sim.pnr.ticketed)
+    if (!left && live && !(Sim.pnr.ticketNumbers || []).length)
       return bad('PNR HAS DOCUMENTS - CANCEL DOCUMENT FIRST',
         'حذف آخر سيجمنت بيسيب مستند (تذكرة/EMD) من غير رحلة. ' +
         'الغي المستند الأول (void في نفس يوم الإصدار أو استرداد)، وبعدها احذف السيجمنت. ' +
