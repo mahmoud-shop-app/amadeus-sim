@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 189 -->
+<!-- AMADEUS-SIM BUILD 190 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -2444,9 +2444,9 @@ const ENTRIES = [
 
   { code:'TRF', handler:'TRF', cat:'ticketing',
     en:'Open a refund record',
-    syn:'TRF · TRF<ticket> · TRF/L<n> · TRF/L<n>/FULL · TRF/L<n>/FULL/CP100A · TRF.../TAX · TRF.../ATC',
+    syn:'TRF · TRF<ticket> · TRF/L<n> · TRF/L<n>/FULL · TRF/L<n>/FULL/C<n> · TRF.../CP100A · TRF.../TAX · TRF.../ATC',
     ex:'TRF/L6',
-    note:'After 180 days the central data is gone and you fill a blank record.',
+    note:'After 180 days the central data is gone and you fill a blank record. /C<n> is one coupon. /CP<amount>A is the cancellation penalty amount, not a coupon number.',
     status:'v', src:SRC.refunds, srcName:'Refunds reference guide' },
 
   { code:'TRFT', handler:'TRFT', cat:'ticketing',
@@ -9233,7 +9233,12 @@ function atcNumbers(P, target){
   const oldBase = pick(baseSh);
   const oldTax = pick(taxSh);
   const oldTotal = Math.round((oldBase + oldTax) * 100) / 100;
-  const newBase = fare.base, newTax = fare.taxTotal, newTotal = fare.total;
+  /* التسعير بيرجّع أجرة المسافر البالغ. لو المستند اللي بيتبدّل لطفل، فرق الأجرة
+     لازم يتحسب بنفس نصيب المسافر — وإلا يطلع فرق وهمي مش موجود. */
+  const paxName = (tk.pax != null && P.names && P.names[tk.pax - 1]) ? P.names[tk.pax - 1] : null;
+  const mul = paxName ? (PTC_MUL[paxPtc(paxName)] || 1) : 1;
+  const r2x = v => Math.round(Number(v) * 100) / 100;
+  const newBase = r2x(fare.base * mul), newTax = fare.taxTotal, newTotal = r2x(newBase + newTax);
   const penalty = penaltyAmount(tk.family, 'CHG', tk.currency, !ticketIntl(P, tk));
   const r2 = v => Math.round(Number(v) * 100) / 100;
   const diff = r2(newTotal - oldTotal);
@@ -9880,6 +9885,7 @@ function cmdTRF(entry, P){
     if (c && c.status === 'R') return bad('REFUND ALREADY PROCESSED', 'الكوبون ده اتعمله استرداد بالفعل.');
   }
   const rec = refundRecord(P, tk, opts);
+  if (cp) rec.cpUsed = true;
   P.refund = rec;
   if (opts.atc && opts.full){
     return processRefund(P, rec, 'ATC');
@@ -9894,6 +9900,7 @@ function cmdTRF(entry, P){
     (opts.atc ? 'ATC جهّز سجل الاسترداد بنفسه من قاعدة السعر (CAT33): الأجرة والضرايب وغرامة الإلغاء. ' :
       'ده سجل الاسترداد. الأجرة المدفوعة، المستخدم (صفر = تذكرة غير مستعملة)، الضرايب، والإجمالي. ') +
     'عدّل اللي محتاجه بـ TRFU، وبعدين TRFP للتنفيذ. ' +
+    (cp ? '/CP' + cp[1] + ' مش رقم كوبون: ده مبلغ غرامة الإلغاء اللي انت حددته بنفسك (' + money(rec.currency, opts.penalty) + ')، والاسترداد بيتحسب على المستند كله بالغرامة دي. الكوبون الواحد بـ/C<n>. ' : '') +
     'الغرامة بتتخصم مرة واحدة على المستند (قاعدة السعر بتحسبها على التذكرة مش على كل كوبون)، ' +
     'فلو استردت كوبون ورا كوبون ماتدفعش الغرامة مرتين — وده اختيار المحاكي لأن مفيش مصدر عندنا لطريقة الاسترداد المتجزئ.');
 }
