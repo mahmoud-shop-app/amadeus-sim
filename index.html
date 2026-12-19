@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 195 -->
+<!-- AMADEUS-SIM BUILD 196 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -10442,6 +10442,14 @@ function atcEntry(entry){
       if (rec && rec.segKey != null) return rec.segKey !== curKey || !!P.reissueRequired;
       return true;
     });
+    /* راكب اتعاد إصداره في الدورة دي، أو الـTST اتحوّل لتذكرة خلاص: مفيش تبادل تاني.
+       من غير الحارس ده /P بيدي تذكرة جديدة على نفس المسار ويسجّل EXCH زيادة في TJQ. */
+    if (pickPax && P.reissuedPax && P.reissuedPax[pickPax]){
+      if (P.tst) P.tst.paxTarget = null;
+      return bad('INVALID - TICKET ALREADY ISSUED',
+        'المستند بتاع P' + pickPax + ' اتعاد إصداره بالفعل على خط السفر الحالي — مفيش حاجة تتبدّل تاني. ' +
+        'لو عدّلت الرحله من جديد، سعّر بـ FXQ أو FXO وبعدها TTP.');
+    }
     if (pickPax && stalePax.length && !stalePax.includes(pickPax)){
       if (P.tst) P.tst.paxTarget = null;   /* الرفض مايسيبش تحديد عالق */
       return bad('INVALID - TICKET ALREADY ISSUED',
