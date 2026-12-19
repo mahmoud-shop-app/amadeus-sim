@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 196 -->
+<!-- AMADEUS-SIM BUILD 197 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6297,16 +6297,22 @@ function clonePnr(p){
    بنعيد بناءها من المستندات، والمستند الملغي (void) مايرجعش حي. */
 function repairIssuedPax(P){
   if (!P || !Array.isArray(P.tickets)) return P;
+  /* المستند «الساري» بيتحدد بـticketIsLive: بتغطي rec.voided وdocVoided
+     وحالة الكوبونات V/R — مش علم واحد بس. المستند الملغي (VTMS) مايدخلش الخريطة. */
+  const isLive = t => (typeof ticketIsLive === 'function') ? ticketIsLive(P, t)
+    : !(typeof ticketIsVoided === 'function' && ticketIsVoided(P, t.num));
   const map = {};
   P.tickets.forEach(t => {
     if (!t || t.pax == null || !t.num) return;
-    if (typeof ticketIsVoided === 'function' && ticketIsVoided(P, t.num)) return;
+    if (!isLive(t)) return;
     map[Number(t.pax)] = t.num;
   });
   if (!Object.keys(map).length) return P;
   P.issuedPax = P.issuedPax || {};
   Object.keys(P.issuedPax).forEach(k => {
-    if (P.issuedPax[k] && typeof ticketIsVoided === 'function' && ticketIsVoided(P, P.issuedPax[k])) delete P.issuedPax[k];
+    const num = P.issuedPax[k];
+    const rec = (P.tickets || []).find(x => String(x.num) === String(num));
+    if (rec ? !isLive(rec) : (typeof ticketIsVoided === 'function' && ticketIsVoided(P, num))) delete P.issuedPax[k];
   });
   Object.keys(map).forEach(k => { P.issuedPax[k] = map[k]; });
   /* الراكب اللي مستنده في سجلات المستندات بيبقى متذاكر — العلم ده بيوقف
