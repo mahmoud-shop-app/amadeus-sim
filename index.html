@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 148 -->
+<!-- AMADEUS-SIM BUILD 149 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6656,7 +6656,9 @@ function pricePnr(entry, withTst){
     ptcs: ptcGroups.map(g => g.ptc), amounts, ptc: ptcOne, construction: itf.construction,
     forPax: paxWant,
     /* الراكب اللي الـTST بيتكلم عنه: إعادة الإصدار بتاخد مستنده هو، مش آخر تذكرة على الريكورد */
-    paxTarget: paxWant || null
+    paxTarget: paxWant || null,
+    /* تسعير حصل بعد الإصدار: المستند الجديد بياخد قيمته من التسعير ده، مش من المستند القديم */
+    afterIssue: !!Sim.pnr.ticketed
   };
   if (withTst){
     /* كل تسعير بيعمل TST برقمه: الريكورد بياخد أكتر من TST (واحد لكل مسافر لو سعّرت بـ/P).
@@ -8558,8 +8560,12 @@ function issueExchange(P, ending){
   /* لو الـTST بيغطي سيجمنتات أكتر من كوبونات المستند القديم (رحلة اتزوّدت سيجمنت)،
      قيمة المستند الجديد بتيجي من الـTST نفسه — مش من أنصبة المستند القديم.
      من غير كده التذكرة الجديدة بتطلع بقيمة القديمة والفرق في السعر بيضيع. */
-  const tstSegs = (t && t.segments) ? t.segments.length : 0;
-  const useTstValue = !!(t && t.fare && tstSegs && tstSegs !== nCpAll);
+  /* المستند الجديد قيمته من الـTST وقت الإصدار + الغرامة — مش من المستند القديم.
+     (قبل كده كانت القيمة = القديم + الغرامة، فالفرق في السعر كان بيضيع في الترقية،
+     وفي التنزيل كان الراكب بيدفع أكتر من قيمة رحلته.) */
+  /* قيمة الـTST بتتاخد للمستند لما التسعير يكون بعد الإصدار AND يخص الراكب ده
+     (تسعير بـ/P، أو ريكورد براكب واحد). ريكورد متعدد من غير /P لسه على أنصبة المستند. */
+  const useTstValue = !!(t && t.fare && t.afterIssue && (t.forPax != null || (P.names || []).length === 1));
   const liveBase = useTstValue ? Math.round(Number(t.fare.base) * 100) / 100
     : Math.round(liveIdxAll.reduce((a, i) => a + baseShAll[i], 0) * 100) / 100;
   const liveTax = useTstValue ? Math.round(Number(t.fare.taxTotal) * 100) / 100
