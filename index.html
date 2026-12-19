@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 175 -->
+<!-- AMADEUS-SIM BUILD 176 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -9046,6 +9046,8 @@ function issueExchange(P, ending){
     String(l.text || '').indexOf(old.num) >= 0);
   const others = (P.fareLines || []).filter(l => {
     const x = String(l.text || '');
+    /* سطور FO بتفضل كلها: كل تبادل بيضيف FO بيرجع للرقم اللي قبله، والسلسلة بتتكمل */
+    if (/^FO /.test(x)) return true;
     return x.indexOf(old.num) < 0;
   });
   /* FA لمسافر تاني (مش الأصل) = مسار المستندات المتعددة */
@@ -9932,10 +9934,9 @@ function processRefund(P, rec, how){
   }
   const total = refundTotal(rec);
   const seq = String(Math.floor(100000 + Math.random() * 899999));
+  /* سطر واحد بالصافي: الوكيل بيطابق يومه على رقم واحد — التفاصيل في سجل الاسترداد */
   const line = seq + ' ' + rec.doc.slice(0, 3) + ' ' + rec.doc.slice(4) + ' ' +
-    (-(rec.farePaid - rec.fareUsed)).toFixed(2) + '-' + rec.taxRefund.toFixed(2) + ' ' +
-    (rec.penalty ? '-' + rec.penalty.toFixed(2) : '0.00') + ' -' + rec.commission.toFixed(2) + ' ' +
-    AGENT_SIGN + ' ' + (P.locator || '') + ' RFND';
+    (-Math.abs(total)).toFixed(2) + ' ' + AGENT_SIGN + ' ' + (P.locator || '') + ' RFND';
   P.tjq = P.tjq || [];
   P.tjq.push(line);
   Sim.tjqLog = Sim.tjqLog || [];
@@ -10042,14 +10043,16 @@ function tjqDropDoc(P, num, kinds){
   const flip = l => {
     const tok = String(l).trim().split(/\s+/);
     const same = tok[2] === core && (tok[1] === al || !tok[1] || tok[1] === '-');
-    if (!same || !kinds.includes(String(tok[tok.length - 1]))) return l;
+    if (!same || !kinds.includes(String(tok[tok.length - 1]))) return [l];
+    /* سطر البيع بيفضل زي ما هو، وبعده سطر VOID بالسالب: الصافي صفر والتدقيق شايف الاتنين */
     const amt = Number(String(tok[3]).replace(/[^0-9.\-]/g, '')) || 0;
-    tok[3] = (-Math.abs(amt)).toFixed(2);
-    tok[tok.length - 1] = 'VOID';
-    return tok.join(' ');
+    const rev = tok.slice();
+    rev[3] = (-Math.abs(amt)).toFixed(2);
+    rev[rev.length - 1] = 'VOID';
+    return [l, rev.join(' ')];
   };
-  if (Array.isArray(P.tjq)) P.tjq = P.tjq.map(flip);
-  if (typeof Sim !== 'undefined' && Array.isArray(Sim.tjqLog)) Sim.tjqLog = Sim.tjqLog.map(flip);
+  if (Array.isArray(P.tjq)) P.tjq = P.tjq.flatMap(flip);
+  if (typeof Sim !== 'undefined' && Array.isArray(Sim.tjqLog)) Sim.tjqLog = Sim.tjqLog.flatMap(flip);
 }
 
 function cmdTRDC(entry, P){
