@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 180 -->
+<!-- AMADEUS-SIM BUILD 181 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7677,7 +7677,21 @@ function cmdFP(entry){
 }
 
 /* ---------------- التوجيه ---------------- */
+/* كل إدخال ناجح بيغيّر الريكورد بيحفظ نسخته — مش ER بس.
+   من غير كده الإصدار/الإلغاء/الاسترداد بعد آخر ER بيفضل في الذاكرة وبيضيع مع reload. */
 function runEntry(raw){
+  const r = runEntryCore(raw);
+  try {
+    /* المستندات والإجراءات المالية بتتسجل على المكتب لحظة تنفيذها (إصدار · EMD · استرداد · إلغاء)،
+       فبتتحفظ فورًا. تعديلات الحجز العادية (اسم/سيجمنت/ملاحظة) لسه محتاجة ER زي أماديوس. */
+    const docEntry = /^(TTP|TTM|TRF|TRDC|TTK|TQT|TWD)/.test(String(raw || '').trim().toUpperCase());
+    if (docEntry && r && r.cls !== 'err' && Sim.pnr && Sim.pnr.locator && typeof syncRecord === 'function')
+      syncRecord(Sim.pnr);
+  } catch (e) { /* الحفظ مايمنعش الإدخال */ }
+  return r;
+}
+
+function runEntryCore(raw){
   const entry = String(raw || '').trim().toUpperCase().replace(/\s+/g, ' ');
   if (!entry) return ok('');
   /* حجز جديد بعد ER: الحجز القديم اتحفظ ومقفول، فأول أمر حجز بيفتح ريكورد جديد */
