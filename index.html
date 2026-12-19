@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 176 -->
+<!-- AMADEUS-SIM BUILD 177 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7393,6 +7393,9 @@ function cmdTTP(entry){
 /* ---------------- XE : إلغاء عناصر ---------------- */
 function cmdXE(entry){
   if (!Sim.pnr) return noPnr();
+  /* بعد IG الريكورد بيتقفل: مفيش work area تتلغي منها عناصر — الرسالة تقول كده مش SEGMENT DOES NOT EXIST */
+  if (Sim.pnrClosed) return bad('NO PNR IN AAA',
+    'الريكورد اتقفل بـIG، فمفيش حجز في الـwork area يتلغي منه. اعرضه الأول: RT<اللوكيتر> وبعدها XE.');
   const m = /^XE\s*(\d+(?:\s*(?:-|,)\s*\d+)*)$/.exec(entry);
   if (!m) return bad('CHECK FORMAT', 'صيغة الإلغاء: XE + رقم العنصر. مثال: XE2 أو XE3-5 أو XE2,5');
   const nums = [];
