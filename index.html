@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 131 -->
+<!-- AMADEUS-SIM BUILD 132 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5216,6 +5216,9 @@ const COND = {
   'CLASS NOT AVAILABLE':              [2618,  'الدرجة/كلاس الحجز مش متاحة على الرحلة دي.'],
   'QUEUE EMPTY':                      [104,   'الطابور فاضي.'],
   'SAME SEGMENT DATE':                [9388,  'التاريخ المطلوب هو نفس تاريخ السيجمنت — مفيش تغيير اتعمل.'],
+  /* مفيش كود في الكتالوج بيقول «سيجمنت UN مابيتسعّرش»، وأقرب كود (251 NO AIR SEGMENTS) بيوصل رسالة غلط.
+     فبنطبع نص واضح من عندنا بدل رسالة مضللة — والشرح بيقول إنها ملاحظة تدريب. */
+  'SEGMENT UN - NOT PRICABLE':        [251,   'سيجمنت حالته UN (مفيش كرسي) — مابيتسعّرش ومابيتصدرش. غيّر الدرجة أو التاريخ أو حوّله HL.', 'SEGMENT STATUS UN - NOT PRICABLE'],
   'NO DISPLAY':                       [9100,  'مفيش شاشة معروضة قبل الأمر ده.'],
   'NO HELP FOR THIS ENTRY':           [506,   'مفيش صفحة مساعدة للإدخال ده.'],
   'NO PREVIOUS ENTRY':                [9100,  'مفيش إدخال سابق ترجع له.'],
@@ -5607,18 +5610,20 @@ function cmdSS(entry){
 
   /* Short sell from availability, including a two-leg outbound/return sell. */
   if (/^SS\d/.test(entry) && !Sim.lastDisplay) return bad('NEED AVAILABILITY DISPLAY', 'Display availability with AN first.');
-  m = /^SS([1-9])([A-Z])(\d{1,2})(?:(\/PE)|\*([A-Z])?(\d{1,2}))?$/.exec(entry);
+  m = /^SS([1-9])([A-Z])(\d{1,2})(?:(\/(PE|HL|UN))|\*([A-Z])?(\d{1,2}))?$/.exec(entry);
   if (!m) return bad('INVALID FORMAT', 'Use a class and line from the displayed availability.');
   const n = Number(m[1]);
   const namesN = Sim.pnr.paxCount ? Sim.pnr.paxCount() : Sim.pnr.names.length;
   const pax = namesN || n;
   const requested = [{cls:m[2], line:Number(m[3])}];
-  if (m[6]) requested.push({cls:m[5] || m[2], line:Number(m[6])});
+  if (m[7]) requested.push({cls:m[6] || m[2], line:Number(m[7])});
   const hits = [];
   for (const r of requested){
     const row = Sim.lastDisplay.rows.find(x => x.line === r.line);
     if (!row) return bad('CHECK SEGMENT ENTRY');
     if (!(r.cls in row.seats)) return bad('CLASS NOT AVAILABLE');
+    /* قائمة الانتظار (HL) وunable (UN) مش بياخدوا كراسي من التوافر، فبيعدّوا حتى لو الدرجة مقفولة */
+    const wl = m[4] === '/HL' || m[4] === '/UN';
     if (!m[4] && row.seats[r.cls] < pax) return bad('NO SEATS AVAILABLE');
     hits.push({row, cls:r.cls});
   }
@@ -5626,18 +5631,25 @@ function cmdSS(entry){
   const out = [Sim.pnr.rpLine(Sim.pnr.locator)];
   for (const {row,cls} of hits){
     const seg = {al:row.al, flt:row.flt, cls, dt:row.dt || Sim.lastDisplay.dt, org:row.org || Sim.lastDisplay.org,
-      dst:row.dst || Sim.lastDisplay.dst, status:m[4] ? 'DW' : 'DK', pax, term:row.term, dep:row.dep,
+      dst:row.dst || Sim.lastDisplay.dst,
+      status: m[4] === '/HL' ? 'HL' : (m[4] === '/UN' ? 'UN' : (m[4] ? 'DW' : 'DK')), pax, term:row.term, dep:row.dep,
       arr:row.arr, arrNext:row.arrNext, eqp:row.eqp};
     const dupBefore = Sim.pnr.segments.filter(x => x.al === seg.al && String(x.flt) === String(seg.flt) &&
       x.org === seg.org && x.dst === seg.dst && String(ddmmm(x.dt)) === String(ddmmm(seg.dt))).length;
     if (dupBefore) return bad('FLIGHT ALREADY IN ITINERARY', 'الرحلة دي موجودة بالفعل في نفس اليوم على نفس المسار. الحجز ما اتغيرش.');
     Sim.pnr.addSegment(seg);
     Sim.pnr.logChange('OS', (seg.al + ' ' + seg.flt + ' ' + cls + ' ' + ddmmm(seg.dt) + ' ' + seg.org + seg.dst).trim());
-    if (!m[4]) row.seats[cls] -= pax;
+    if (!m[4]) row.seats[cls] = Math.max(0, row.seats[cls] - pax);
     ev('SS', {mode:'short', al:seg.al, flt:seg.flt, cls, org:seg.org, dst:seg.dst, pax});
     out.push(sellEcho(seg, Sim.pnr.segments.length + Sim.pnr.names.length), '     SEE RTSVC');
   }
-  return ok(out.join('\n'));
+  const wlSeg = Sim.pnr.segments[Sim.pnr.segments.length - 1];
+  const note = wlSeg && wlSeg.status === 'HL'
+    ? 'السيجمنت على قائمة انتظار (HL): مفيش كرسي مؤكد لسه، والشركة بترد بعدين بـKK أو UC. السعر بيتحسب عادي بـFXP، بس الإصدار مستحيل قبل ما الحالة تبقى HK.'
+    : (wlSeg && wlSeg.status === 'UN'
+      ? 'السيجمنت unable (UN): الشركة ماعندهاش كرسي في الدرجة دي. السيجمنت بيفضل في خط السفر كمرجع، ومابيتسعّرش ومابيتصدرش — لو عايز تحجز فعلاً، غيّر الدرجة أو التاريخ.'
+      : null);
+  return ok(out.join('\n'), note);
 }
 
 /* ---------------- SI : سيجمنت سطحي (ARNK) ----------------
@@ -5936,7 +5948,13 @@ function endTransaction(entry, redisplay){
   /* جوه دورة الطابور: العنصر المفتوح بياخد نسخة الحفظ، وإلا التعديل يضيع عند الانتقال */
   if (Sim.queueMode && Sim.queueMode.items && Sim.queueMode.items[0] && Sim.queueMode.items[0].loc === loc)
     Sim.queueMode.items[0].record = clonePnr(Sim.pnr);
-  const shown = Sim.pnr.display();
+  /* سيجمنت مش مؤكد أو unable: التحذير لازم يبان على الشاشة وقت الحفظ، مش في الشرح بس */
+  const shaky = (Sim.pnr.segments || []).filter(sg => !sg.arnk && /^(UN|UC|NO|HX)$/.test(String(sg.status || '').toUpperCase()));
+  const warnLine = shaky.length
+    ? 'WARNING - SEGMENT ' + shaky.map(sg => sg.org + sg.dst + ' ' + String(sg.status).toUpperCase()).join(', ') +
+      (shaky.some(sg => String(sg.status).toUpperCase() === 'UN') ? ' - NOT PRICABLE, CHANGE CLASS OR DATE' : ' - NOT CONFIRMED') + '\n'
+    : '';
+  const shown = warnLine + Sim.pnr.display();
   Sim.lastLocator = loc;
   if (!redisplay) Sim.pnr = new PNR();
   ev('EOT', { locator:loc, mode:entry });
@@ -6338,6 +6356,13 @@ function pricePnr(entry, withTst){
   const exchMode = !!(withTst && Sim.pnr.tst && (Sim.pnr.tst.mode === 'M' || Sim.pnr.tst.mode === 'R'));
   /* FXP بيعيد التسعير ويستبدل الـTST — مش بيرفض */
 
+  /* سيجمنت UN = الشركة قالت مفيش كرسي: مفيش أجرة تتحسب عليه.
+     (نص الرسالة من عندنا — مفيش كود مطابق في الكتالوج؛ مكتوب إنه ملاحظة تدريب.) */
+  const unSeg = Sim.pnr.segments.find(sg => !sg.arnk && String(sg.status || '').toUpperCase() === 'UN');
+  if (unSeg)
+    return bad('SEGMENT UN - NOT PRICABLE',
+      'السيجمنت ' + unSeg.org + unSeg.dst + ' حالته UN (unable) — مفيش كرسي، فمفيش تسعير عليه. ' +
+      'غيّر الدرجة أو التاريخ، أو خلي السيجمنت HL لو عايز قائمة انتظار. (ملاحظة تدريب: مفيش كود رسالة مطابق في الكتالوج.)');
   const s = Sim.pnr.segments[0];
   const itf = itineraryFare(Sim.pnr.segments);
   const fare = itf ? itf.fare : null;
@@ -7660,7 +7685,14 @@ function queueEntry(entry){
     /* تعديلات من غير ER بتضيع لما تنتقل — بنحذّر بس ومش بنحفظ */
     const unsaved = queueUnsaved(q);
     if (entry==='QD') {q.items.push(q.items.shift());const r=queueWork(q);if(unsaved)queueWarn(r,unsaved);return r;}
-    if (entry==='QN') {q.items.shift();const r=queueWork(q);if(unsaved)queueWarn(r,unsaved);return r;}
+    if (entry==='QN'){
+      q.items.shift();
+      const r=queueWork(q);
+      /* الرد الفاضي بيلخبط: نقول إن العنصر خرج من الطابور */
+      if (r && r.out != null) r.out = 'PNR REMOVED FROM QUEUE - ' + queueLabel(q) + '\n' + r.out;
+      if (unsaved) queueWarn(r,unsaved);
+      return r;
+    }
     Sim.queueMode=null;
     if (entry==='QIR') {
       Sim.pnr=queuePnr(q.items[0]); Sim.lastLocator=Sim.pnr.locator;
