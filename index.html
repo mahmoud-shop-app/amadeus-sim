@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 92 -->
+<!-- AMADEUS-SIM BUILD 93 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -1465,12 +1465,15 @@ const FARES = {
 
 const FARE_FAMILIES = {
   LGT:  { mul:1.00, bag:'1PC', refundable:false, name:'LIGHT',  desc:'ECONOMY LIGHT' },
+  /* فئة قابلة للاسترداد بغرامة إلغاء — قيم تدريبية، عشان الاسترداد بغرامة يتدرّب عليه */
+  STD:  { mul:1.00, bag:'1PC', refundable:true,  name:'STANDARD', desc:'ECONOMY STANDARD' },
   FLX:  { mul:1.42, bag:'2PC', refundable:true,  name:'FLEX',   desc:'ECONOMY FLEX' },
   FULL: { mul:1.95, bag:'2PC', refundable:true,  name:'FULL',   desc:'ECONOMY FULL FLEX' }
 };
 /* غرامات التعديل والإلغاء — قيم تدريبية بالجنيه المصري، بتتحوّل لعملة الأجرة */
 const PENALTY_RULES = {
   LGT:  { chg: 3500, cxl: 4500 },
+  STD:  { chg: 2000, cxl: 2500 },
   FLX:  { chg: 1500, cxl: 2000 },
   FULL: { chg: 0,    cxl: 0 }
 };
@@ -1483,7 +1486,7 @@ function penaltyAmount(family, kind, currency){
 
 /* فئات الحجز من الأغلى للأرخص زي أماديوس: Y أغلى إيكونومي، J أغلى بزنس */
 const CLASS_MUL = { Y:1.62, B:1.5, M:1.36, K:1.26, Q:1.16, L:1.08, V:1, J:4.3, C:3.9, D:3.4 };
-const CLASS_FAMILY = { Y:'LGT', B:'LGT', M:'LGT', K:'LGT', Q:'LGT', L:'LGT', V:'LGT', J:'FULL', C:'FULL', D:'FULL' };
+const CLASS_FAMILY = { Y:'LGT', B:'LGT', M:'STD', K:'LGT', Q:'LGT', L:'LGT', V:'LGT', J:'FULL', C:'FULL', D:'FULL' };
 const CABIN = { J:'BUSINESS', C:'BUSINESS', D:'BUSINESS' };
 
 const MONTHS = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
@@ -5485,6 +5488,15 @@ function cmdNM(entry){
     Sim.pnr.names.push({ last, first: inf.first, title: '', ptc:'INF', dob: inf.dob, inf: null });
   }
   ev('NM', { last, count });
+  /* الاسم الزيادة على عدد الكراسي بيوقف الإصدار (NAMES/NUMBER UNEQUAL) — نقولها هنا بدري وبالحل */
+  const seatedNow = Sim.pnr.names.filter(n => String(n.ptc || 'ADT').toUpperCase() !== 'INF').length;
+  const seatsNow = Sim.pnr.segments.length ? Number(Sim.pnr.segments[0].pax || 1) : seatedNow;
+  if (seatedNow !== seatsNow){
+    return ok(Sim.pnr.display() + '\nNAMES/NUMBER UNEQUAL',
+      'الحجز فيه ' + seatedNow + ' أسماء و' + seatsNow + ' كرسي، والإصدار مش هيقبل كده (NAMES/NUMBER UNEQUAL). ' +
+      'لو كنت بتغيّر اسم مسافر: امسح الاسم الغلط الأول بـ XE<رقم سطر الاسم> وبعدين اكتب NM تاني. ' +
+      'ولو المسافر زيادة فعلًا، زوّد كرسي بـ SS.');
+  }
   return ok(Sim.pnr.display());
 }
 
@@ -7551,7 +7563,9 @@ function issueExchange(P, ending){
 function atcNumbers(P){
   const tk = ticketOf(P);
   if (!tk) return null;
-  const fare = fareFor(P.segments[0].org, P.segments[0].dst, P.segments[0].cls);
+  /* نفس دالة التسعير بتاعة FXP: اتجاه واحد لسيجمنت واحد، وذهاب وعودة للزوج */
+  const itf = itineraryFare(P.segments);
+  const fare = itf ? itf.fare : null;
   if (!fare) return null;
   const oldBase = tk.base, oldTax = tk.taxTotal, oldTotal = tk.total;
   const newBase = fare.base, newTax = fare.taxTotal, newTotal = fare.total;
@@ -7761,7 +7775,7 @@ function refundRecord(P, tk, opts){
     edited: {}, processed: false, remark: null, waiver: null, intl: true
   };
   if (opts.penalty != null) rec.penalty = opts.penalty;
-  else if (opts.atc && tk.refundable) rec.penalty = cancelFee;
+  else if (tk.refundable) rec.penalty = cancelFee;
   if (opts.taxOnly){ rec.farePaid = 0; rec.taxRefund = tk.taxTotal; }
   return rec;
 }
