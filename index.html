@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 154 -->
+<!-- AMADEUS-SIM BUILD 155 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5154,7 +5154,8 @@ function amadeusMessage(code){ return AMADEUS_MESSAGES[code] || null; }
    3) مفيش نص من عندنا: أي شرط مش موجود هنا بيرجع CHECK FORMAT (1) مش كلام مخترع.
    ------------------------------------------------------------------ */
 
-let TEACH_MODE = false;
+/* وضع التدريب شغال من أول جلسة. */
+let TEACH_MODE = true;
 
 /* key → [كود الرسالة, الشرح العربي] */
 const COND = {
@@ -11780,6 +11781,8 @@ function runIn(area, command){
     area.screen.scrollTop=area.screen.scrollHeight;
     snapPaneScroll(area);
     if(activeArea===area.key && !area.pane.hidden && !document.activeElement?.closest('dialog'))area.input.focus({preventScroll:true});
+    /* اللوحة بتتفضى مع كل إدخال جديد */
+    if(typeof TEACH_MODE!=='undefined' && TEACH_MODE){const rt0=$('#rec-text');if(rt0)rt0.textContent='';}
     if(res?.explain && typeof TEACH_MODE!=='undefined' && TEACH_MODE){const rt=$('#rec-text');if(rt)rt.textContent=res.explain;}
     updateStatus();
     refreshCommandCursor(area);
@@ -12733,6 +12736,11 @@ function demoBoot(){
     }
   } catch (e) { }
   if (!raw && !restored){ try { demoBoot(); } catch (e) { } }
+  /* سطر ترحيب: التلميذ يشوف من أول لحظة إيه اللي يكتبه بدل شاشة فاضية */
+  try {
+    const a0 = AREAS[activeArea] || AREAS.A;
+    if (a0) print(a0, 'Type HE for the command list · SIMTEACHON for step-by-step help', 'hint');
+  } catch (e) { }
   updateStatus();
 })();
 
