@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 181 -->
+<!-- AMADEUS-SIM BUILD 182 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -8546,7 +8546,9 @@ function cmdTWD(entry, P){
     return ok(taxBlock(tk));
   }
   if (arg==='O*'){
-    if (!P.oldTicket) return bad('NO EXCHANGED TICKET');
+    if (!P.oldTicket) return bad('NO EXCHANGED TICKET',
+      'TWD/O* بيعرض المستند اللي اتعمل عليه تبادل — ومفيش تبادل على الحجز ده. ' +
+      'التذكرة السارية بتتعرض بـ TWD لوحدها، والقديمة بتظهر في سطر FO بعد التبادل.');
     selected={tk:P.oldTicket,loc:P.locator};
   } else if (/^L[1-9]\d*$/.test(arg)){
     const row=P.numbered().find(el=>el.num===Number(arg.slice(1)));
@@ -9147,18 +9149,19 @@ function ticketForPax(P, n){
   return ticketOf(P, rec.num);
 }
 
-/* المستند اللي التبادل بيمشي عليه: /P<n> لو اتحدد، وإلا المستند اللي في FO، وإلا آخر مستند */
+/* المستند اللي التبادل بيمشي عليه: /P<n> لو اتحدد، وإلا أحدث مستند للمسافر صاحب الـFO، وإلا المستند الساري */
 function exchangeDocFor(P, target){
   if (target) return ticketForPax(P, target);
-  /* المستند اللي بيتبدل هو الساري دلوقتي — مش اللي في FO (ده اللي قبله في السلسلة). */
-  /* المستند اللي بيتبدل هو اللي في FO لو لسه حيّ (بيخص المسافر الصح)،
-     ولو استُهلك (كل كوبوناته E) بناخد المستند الساري — عشان السلسلة تمشي لقدام. */
-  const isLive = tk => !!tk && (!(tk.coupons || []).length || !(tk.coupons || []).every(c => c && c.status === 'E'));
+  /* سطر FO بيشاور على المستند اللي قبله. بناخد نفس المسافر بس أحدث مستند ليه،
+     عشان كل تبادل يكتب FO بيرجع للرقم اللي قبله — سلسلة كاملة مش الأصل. */
   if (P.foLine){
     const m = /(\d{3}-?\d{10})/.exec(String(P.foLine));
-    if (m && (P.ticketNumbers || []).some(n => normalizeTicketNumber(n) === normalizeTicketNumber(m[1]))){
-      const tk = ticketOf(P, m[1]);
-      if (isLive(tk)) return tk;
+    if (m){
+      const rec = (P.tickets || []).find(x => normalizeTicketNumber(x.num) === normalizeTicketNumber(m[1]));
+      if (rec && rec.pax != null){
+        const latest = ticketForPax(P, rec.pax);
+        if (latest) return latest;
+      }
     }
   }
   return ticketOf(P);
