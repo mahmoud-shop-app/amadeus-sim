@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 126 -->
+<!-- AMADEUS-SIM BUILD 127 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7694,6 +7694,8 @@ function ticketIsVoided(P, num){
 function ticketOf(P, onlyNum){
   if (!P) return null;
   if (!onlyNum && P.eticket) return P.eticket;
+  /* المستند الحالي بيتقرا من نفسه — بعد التبادل قيمته مش قيمة الـTST القديم */
+  if (onlyNum && P.eticket && normalizeTicketNumber(P.eticket.num) === normalizeTicketNumber(onlyNum)) return P.eticket;
   if (!P.ticketNumbers || !P.ticketNumbers.length || !P.tst) return null;
   const t = P.tst, f = t.fare;
   const num = onlyNum || P.ticketNumbers[P.ticketNumbers.length - 1];
@@ -8141,19 +8143,22 @@ function issueExchange(P, ending){
      الضرايب كاملة زي الإصدار العادي، والغرامة زي ما هي. */
   const ownerRec0 = (P.tickets || []).find(x => ((typeof normalizeTicketNumber === 'function') ? normalizeTicketNumber(x.num) : String(x.num || '')) === ((typeof normalizeTicketNumber === 'function') ? normalizeTicketNumber(old.num) : String(old.num || '')));
   const ownerPtc = ownerRec0 && P.names[ownerRec0.pax - 1] ? paxPtc(P.names[ownerRec0.pax - 1]) : 'ADT';
-  const ptcMul = (typeof PTC_MUL !== 'undefined' && PTC_MUL[ownerPtc] != null) ? PTC_MUL[ownerPtc] : 1;
-  /* التحصيل الزيادة = أجرة التذكرة الجديدة + الغرامة. لو الـTST متحوّل لتبادل من غير
-     ما حدد مبلغ (TTK/EXCH بيسيب exchTotal صفر)، التذكرة الجديدة لازم تاخد قيمتها الحقيقية
-     من الأجرة — مستند جديد بعمر ما بيطلع بصفر. */
+  /* التذكرة الجديدة بتحمل قيمة الكوبونات اللي لسه حية من المستند القديم + غرامة/فرق التغيير.
+     الكوبون اللي اترد قبل التبادل خرج من المستند، فقيمته مش في الجديدة — وإلا تترد مرتين.
+     والأنصبة بتراكم الفروق، فالمجموع يطابق المستند بالقرش. */
+  const oldCouponsAll = old.coupons || [];
+  const nCpAll = Math.max(1, oldCouponsAll.length);
+  const baseShAll = couponShares(old.base || 0, nCpAll), taxShAll = couponShares(old.taxTotal || 0, nCpAll);
+  const refundedIdx = oldCouponsAll.map((c, i) => (c && c.status === 'R') ? i : -1).filter(i => i >= 0);
+  const liveIdxAll = oldCouponsAll.map((c, i) => (c && c.status === 'R') ? -1 : i).filter(i => i >= 0);
+  const liveBase = Math.round(liveIdxAll.reduce((a, i) => a + baseShAll[i], 0) * 100) / 100;
+  const liveTax = Math.round(liveIdxAll.reduce((a, i) => a + taxShAll[i], 0) * 100) / 100;
   const fareTotal = (t.fare && t.fare.total) || 0;
-  const changeFee = Math.max(0, Math.round((adcRaw - fareTotal) * 100) / 100);
-  const scaledBase = Math.round(((t.fare && t.fare.base) || 0) * ptcMul * 100) / 100;
-  const adc = ptcMul === 1
-    ? Math.round((fareTotal + changeFee) * 100) / 100
-    : Math.round((scaledBase + ((t.fare && t.fare.taxTotal) || 0) + changeFee) * 100) / 100;
-  /* الكوبون اللي اترد قبل التبادل بيفضل R — مش E — والتذكرة الجديدة بتاخده R كمان،
-     وإلا الكوبون ده يترد مرتين: مرة في المستند القديم ومرة في الجديد. */
-  const refundedIdx = (old.coupons || []).map((c, i) => (c && c.status === 'R') ? i : -1).filter(i => i >= 0);
+  /* لو الغرامة اتخصمت خلاص على المستند ده (استرداد كوبون قبله)، التبادل ماياخدهاش تاني:
+     العميل مايدفعش غرامة الإلغاء مرتين على نفس المستند. */
+  const penaltyAlready = !!(P.penaltyCharged && P.penaltyCharged[(typeof normalizeTicketNumber === 'function' ? normalizeTicketNumber(old.num) : String(old.num || ''))]);
+  const changeFee = penaltyAlready ? 0 : Math.max(0, Math.round((adcRaw - fareTotal) * 100) / 100);
+  const adc = Math.round((liveBase + liveTax + changeFee) * 100) / 100;
   P.oldTicket = Object.assign({}, old, {
     coupons: old.coupons.map(c => Object.assign({}, c, { status: (c && c.status === 'R') ? 'R' : 'E' })),
     fareLetter: 'R'
@@ -8161,21 +8166,23 @@ function issueExchange(P, ending){
   setDocCoupons(P, old.num, P.oldTicket.coupons.map(c => c.status));
   P.oldTicket.foLine = null;
 
+  /* المستند الجديد بيمثل الكوبونات الحية بس: الكوبون المسترد مابقاش على المستند */
+  const liveSegs = (liveIdxAll.length && liveIdxAll.every(i => P.segments[i])) ? liveIdxAll.map(i => P.segments[i]) : P.segments;
   const nt = {
     num: newNum, airline: old.airline,
-    coupons: P.segments.map((s, i) => {
+    coupons: liveSegs.map((s, i) => {
       const dt = s.dt instanceof Date ? s.dt : (parseDDMMM(s.dt) || simNow());
       return { n: i + 1, org: s.org, dst: s.dst, al: s.al, flt: s.flt, cls: s.cls,
                dt: ddmmm(dt), dep: s.dep || '0900', basis: t.fare.basis, bag: t.fare.bag,
-               status: refundedIdx.indexOf(i) >= 0 ? 'R' : 'O' };
+               status: 'O' };
     }),
-    base: ptcMul === 1 ? t.fare.base : scaledBase, taxes: (t.exchTaxes || []).filter(x => x.letter === 'X'),
-    taxTotal: (t.exchTaxes || []).filter(x => x.letter === 'X').reduce((a, x) => a + x.amount, 0),
+    base: liveBase, taxes: (t.exchTaxes || []).filter(x => x.letter === 'X'),
+    taxTotal: liveTax,
     total: adc, currency: t.currency, basis: t.fare.basis, issued: dmy(), office: OFFICE,
     fop: 'O/' + old.fop, fopOld: old.fop, fareLetter: 'R', adc: adc === 0 ? 'NOADC' : null,
     foLine: P.foLine, refundable: !!t.fare.refundable, family: t.fare.family,
     /* الغرامة اللي دخلت في إجمالي التذكرة الجديدة — بتظهر عشان الأرقام تتحسب */
-    penalty: Math.max(0, Math.round((adc - (t.fare.total || 0)) * 100) / 100),
+    penalty: changeFee,
     /* سطر FE بيتاخد من أجرة التذكرة الجديدة، مش من الأجرة القديمة */
     fe: (t.fare.refundable ? 'REFUNDABLE' : 'NONREFUNDABLE'),
     reissues: (old.reissues || 0) + 1
@@ -8187,6 +8194,10 @@ function issueExchange(P, ending){
   /* المستند الجديد بياخد حاله كوبوناته في docStatus، عشان العرض والاسترداد يقرّوا نفس الحالة */
   setDocCoupons(P, newNum, nt.coupons.map(c => c.status || 'O'));
   nt.refunded = nt.coupons.every(c => c.status === 'R');
+  /* الغرامة اتدفعت على المستند القديم، فمش بتتخصم تاني من استرداد الجديد */
+  if (P.penaltyCharged && P.penaltyCharged[(typeof normalizeTicketNumber === 'function' ? normalizeTicketNumber(old.num) : String(old.num || ''))]){
+    P.penaltyCharged[(typeof normalizeTicketNumber === 'function' ? normalizeTicketNumber(newNum) : String(newNum))] = true;
+  }
   /* السجل بيمسك المستند الساري: رقم التذكرة الجديد مكان القديم */
   {
     const ownRec = (P.tickets || []).find(x => normalizeTicketNumber(x.num) === normalizeTicketNumber(old.num));
@@ -8241,6 +8252,20 @@ function issueExchange(P, ending){
 }
 
 /* ---------- ATC ---------- */
+/* هل خط السفر اتغير بعد ما التذكرة اتصدرت؟ (نفس الرحلات والتواريخ والدرجات = مش متغير) */
+function itineraryChangedSinceTicket(P, tk){
+  const cp = tk.coupons || [];
+  const segs = (P.segments || []).filter(s => !s.arnk);
+  if (cp.length !== segs.length) return true;
+  return cp.some((c, i) => {
+    const s = segs[i];
+    const d = (s.dt instanceof Date) ? ddmmm(s.dt) : String(s.dt || '');
+    return String(c.org) !== String(s.org) || String(c.dst) !== String(s.dst) ||
+      String(c.al) !== String(s.al) || String(c.flt) !== String(s.flt) ||
+      String(c.cls) !== String(s.cls) || String(c.dt) !== d;
+  });
+}
+
 function atcNumbers(P){
   const tk = ticketOf(P);
   if (!tk) return null;
@@ -8249,10 +8274,13 @@ function atcNumbers(P){
   const fare = itf ? itf.fare : null;
   if (!fare) return null;
   /* القيمة القديمة = نصيب الكوبونات الحية بس من المستند */
-  const liveCount = Math.max(1, (tk.coupons || []).filter(c => c.status !== 'R').length);
-  const shareOld = (tk.coupons && tk.coupons.length) ? liveCount / tk.coupons.length : 1;
-  const oldBase = Math.round(tk.base * shareOld * 100) / 100;
-  const oldTax = Math.round(tk.taxTotal * shareOld * 100) / 100;
+  const cpns = tk.coupons || [];
+  const baseSh = couponShares(tk.base, Math.max(1, cpns.length));
+  const taxSh = couponShares(tk.taxTotal, Math.max(1, cpns.length));
+  const liveIdxA = cpns.map((c, i) => (c && c.status === 'R') ? -1 : i).filter(i => i >= 0);
+  const pick = arr => Math.round(liveIdxA.reduce((a, i) => a + (arr[i] || 0), 0) * 100) / 100;
+  const oldBase = pick(baseSh);
+  const oldTax = pick(taxSh);
   const oldTotal = Math.round((oldBase + oldTax) * 100) / 100;
   const newBase = fare.base, newTax = fare.taxTotal, newTotal = fare.total;
   const penalty = penaltyAmount(tk.family, 'CHG', tk.currency);
@@ -8530,6 +8558,21 @@ function cmdFQNATC(entry){
 }
 
 /* ---------- الاسترداد ---------- */
+/* أنصبة الكوبونات بالقرش: مجموع الأنصبة يساوي إجمالي المستند بالظبط،
+   فاسترداد كوبون ورا كوبون مايطلعش قرش زيادة على استرداد المستند مرة واحدة. */
+function couponShares(total, n){
+  const cents = Math.round(Number(total || 0) * 100);
+  const count = Math.max(1, n | 0);
+  const out = [];
+  let prev = 0;
+  for (let i = 1; i <= count; i++){
+    const upto = Math.round(cents * i / count);
+    out.push((upto - prev) / 100);
+    prev = upto;
+  }
+  return out;
+}
+
 function refundRecord(P, tk, opts){
   opts = opts || {};
   const cur = tk.currency;
@@ -8540,18 +8583,24 @@ function refundRecord(P, tk, opts){
   const cancelFee = penaltyAmount(tk.family, 'CXL', tk.currency);
   /* كوبون واحد = قيمته هو: نصيبه من الأجرة والضرايب */
   const nCp = Math.max(1, (tk.coupons || []).length);
-  /* القيمة بتتحسب على عدد الكوبونات اللي بتترد في السجل ده */
+  /* القيمة بتتحسب على الكوبونات اللي بتترد في السجل ده — بأنصبة مجموعها = إجمالي المستند */
   const selList = opts.coupon != null ? [opts.coupon] : (opts.coupons || null);
-  const share = selList ? selList.length / nCp : 1;
+  const selIdx = selList ? selList : (tk.coupons || []).map((_, i) => i + 1);
+  const baseShares = couponShares(tk.base, nCp), taxShares = couponShares(tk.taxTotal, nCp);
+  const sumOf = arr => Math.round(selIdx.reduce((a, i) => a + (arr[i - 1] || 0), 0) * 100) / 100;
   const rec = {
     pax: docPax, paxNum: own ? own.pax : null, ticket: tk,
     issued: tk.issued, doc: tk.num, cpns: selList ? selList.length : tk.coupons.length,
     coupon: opts.coupon != null ? opts.coupon : null,
     couponList: selList,
-    farePaid: Math.round(tk.base * share * 100) / 100, fareUsed: 0,
-    taxRefund: Math.round(tk.taxTotal * share * 100) / 100, penalty: 0,
+    farePaid: sumOf(baseShares), fareUsed: 0,
+    taxRefund: sumOf(taxShares), penalty: 0,
     commission: 0, fop: tk.fop, currency: cur, atc: !!opts.atc,
-    taxes: tk.taxes.map(t => ({ code: t.code, amount: Math.round(t.amount * share * 100) / 100, refund: Math.round(t.amount * share * 100) / 100 })),
+    taxes: tk.taxes.map(t => {
+      const sh = couponShares(t.amount, nCp);
+      const part = sumOf(sh);
+      return { code: t.code, amount: part, refund: part };
+    }),
     edited: {}, processed: false, remark: null, waiver: null, intl: true
   };
   if (opts.penalty != null) rec.penalty = opts.penalty;
@@ -8566,9 +8615,9 @@ function refundRecord(P, tk, opts){
     /* استرداد ضرايب بس: الأجرة بتفضل مدفوعة ومستخدمة (مابترجعش)، والضرايب بترجع كاملة،
        ومفيش غرامة إلغاء — الأجرة المحتجزة هي اللي بتقوم مقام الغرامة.
        (ده اختيار المحاكي: مفيش مصدر عندنا لطريقة استرداد الضرايب لوحدها.) */
-    rec.farePaid = Math.round(tk.base * share * 100) / 100;
+    rec.farePaid = sumOf(baseShares);
     rec.fareUsed = rec.farePaid;
-    rec.taxRefund = Math.round(tk.taxTotal * share * 100) / 100;
+    rec.taxRefund = sumOf(taxShares);
     rec.penalty = 0;
   }
   return rec;
