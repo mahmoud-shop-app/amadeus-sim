@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 103 -->
+<!-- AMADEUS-SIM BUILD 104 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -2095,6 +2095,9 @@ const SRC = {
   queueDrop:  'https://servicehub.amadeus.com/c/portal/view-solution/4491423/-como-eliminar-un-pnr-de-la-cola-',
   queueView:  'https://servicehub.amadeus.com/c/portal/view-solution/871181/amadeus-queues-how-to-display-a-list-of-pnrs-on-a-queue-cryptic-',
   manualTicket: 'https://servicehub.amadeus.com/c/portal/view-solution/914024/working-with-the-manual-ticket-number-fh-element-cryptic-',
+  groupCreate: 'https://servicehub.amadeus.com/c/portal/view-solution/842651/how-to-create-a-group-pnr-cryptic-',
+  groupName:   'https://servicehub.amadeus.com/c/portal/view-solution/933799/how-to-create-a-group-name-cryptic-',
+  groupPrice:  'https://servicehub.amadeus.com/c/portal/view-solution/943885510/how-to-price-a-group-pnr-cryptic-',
   eTicket:     'https://servicehub.amadeus.com/c/portal/view-solution/939515/how-to-display-an-e-ticket-record-cryptic-',
   advice:      'https://servicehub.amadeus.com/c/portal/view-solution/938974/how-to-change-the-segment-status-code-cryptic-',
   history:     'https://servicehub.amadeus.com/c/portal/view-solution/813131/how-to-display-the-pnr-history-cryptic-',
@@ -2759,6 +2762,62 @@ const ENTRIES = [
     ex:'MD',
     note:'Every response here is shown in full, so paging is not needed.',
     status:'p', src:SRC.essentials, srcName:'Reservations Essentials' }
+
+  ,{ code:'NG', handler:'NG', cat:'sell',
+    en:'Create a group name (start of a group record)',
+    syn:'NG<number of passengers><group name>',
+    ex:'NG20TOURGROUP',
+    note:'1 to 99 passengers, group name up to 53 characters. Element 0 shows the unassigned count and the assigned-name counter: "0. 20TOURGROUP  NM: 0".',
+    status:'v', src:SRC.groupName, srcName:'How to create a group name (Cryptic)', batch:15 }
+
+  ,{ code:'0/', handler:'0/', cat:'modify',
+    en:'Change the group name before the end of transaction',
+    syn:'0/<new group name>',
+    ex:'0/TRAVELGROUP',
+    note:'Answers with "** WARNING PAX NAME CHANGED. CHECK NAME BEFORE EOT **". Refused once the record is ticketed.',
+    status:'v', src:SRC.groupName, srcName:'How to create a group name (Cryptic)', batch:15 }
+
+  ,{ code:'SS/SG', handler:'SS/SG', cat:'sell',
+    en:'Sell a group segment from availability',
+    syn:'SS<number of passengers><class><line>/SG   (sell)   |   /PG   (waitlist)',
+    ex:'SS15G1/SG',
+    note:'Needs a group name first (NG). The line comes from the availability display; the group class need not be shown there, and the displayed seat count does not limit a group request.',
+    status:'v', src:SRC.groupCreate, srcName:'How to create a group PNR (Cryptic)', batch:15 }
+
+  ,{ code:'SRGRPF', handler:'SRGRPF', cat:'pnr',
+    en:'Group fare service request (the group is priced manually)',
+    syn:'SRGRPF-<free text>',
+    ex:'SRGRPF-BEST POSSIBLE FARE',
+    note:'Prints as "SSR GRPF YY BEST POSSIBLE FARE". The text after the dash is free; another documented example is SETTLED FARE. No other codes exist.',
+    status:'v', src:SRC.groupPrice, srcName:'How to price a group PNR (Cryptic)', batch:15 }
+
+  ,{ code:'TTK/GRP', handler:'TTK', cat:'pricing',
+    en:'Price a group TST by hand (no automatic group pricing)',
+    syn:'TTK/I<cur><amount> | /E<amount> | /X<amount><code> (repeatable) | /B<basis> | /A<allowance> | /L<n>/V<from><to> | /L<n>X | /C<fare calculation> | /CBUILD | /CSTO <construction>',
+    ex:'TTK/ISEK3200/E3314/X1200YQ/X130LYR',
+    note:'You must manually price a group PNR. A malformed fare construction is refused and not stored. Group ticketing has no documented entry, so the record stops at the priced TST.',
+    status:'v', src:SRC.groupPrice, srcName:'How to price a group PNR (Cryptic)', batch:15 }
+
+  ,{ code:'FT', handler:'FT', cat:'ticketing',
+    en:'Tour code on the record',
+    syn:'FT<tour code>',
+    ex:'FT *SXXXXXX4567',
+    note:'Prints on the record under the elements, together with FE.',
+    status:'v', src:SRC.groupPrice, srcName:'How to price a group PNR (Cryptic)', batch:15 }
+
+  ,{ code:'FE', handler:'FE', cat:'ticketing',
+    en:'Endorsement on the record and the TST',
+    syn:'FE <text>',
+    ex:'FE VALID AS SHOWN ONLY/NON REF',
+    note:'The endorsement is what restricts how the ticket may be used.',
+    status:'v', src:SRC.groupPrice, srcName:'How to price a group PNR (Cryptic)', batch:15 }
+
+  ,{ code:'RTW', handler:'RTW', cat:'pnr',
+    en:'Display the names and the itinerary',
+    syn:'RTW',
+    ex:'RTW',
+    note:'Works on a group record with no names assigned yet: "0. 20TOURGROUP  NM: 0".',
+    status:'v', src:SRC.groupCreate, srcName:'How to create a group PNR (Cryptic)', batch:15 }
 ];
 
 const ENTRY_BY_CODE = {};
