@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 165 -->
+<!-- AMADEUS-SIM BUILD 166 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6807,7 +6807,9 @@ function pricePnr(entry, withTst){
     /* كل تسعير بيعمل TST برقمه: الريكورد بياخد أكتر من TST (واحد لكل مسافر لو سعّرت بـ/P).
        إعادة تسعير نفس الراكب بتشيل الـTST القديم من الأكتيف وتسيبه في السجل لـTTH. */
     Sim.pnr.tsts = Sim.pnr.tsts || [];
-    tst.number = 'TST' + String(Sim.pnr.tsts.length + 1).padStart(5, '0');
+    /* ترقيم متزايد على الريكورد — مش بعدد الـTSTs النشطة، وإلا الأرقام تتكرر */
+    Sim.pnr.tstSeq = (Sim.pnr.tstSeq || 0) + 1;
+    tst.number = 'TST' + String(Sim.pnr.tstSeq).padStart(5, '0');
     Sim.pnr.tsts.filter(x => (x.forPax || null) === (tst.forPax || null)).forEach(old => {
       Sim.pnr.tstDeleted = Sim.pnr.tstDeleted || [];
       if (!Sim.pnr.tstDeleted.some(d => d.tst && d.tst.number === old.number))
@@ -7049,6 +7051,13 @@ function cmdTTH(entry){
   const del = P.tstDeleted || [];
   const all = /^TTH\/ALL/i.test(entry);
   const selM = /^TTH\/(?:T(\d+))/i.exec(entry);
+  /* TTH/T<n>: الفهرس لازم يكون موجود — مش نعرض أي TST بصمت */
+  if (selM){
+    const live = (P.tsts || (P.tst ? [P.tst] : [])).concat(del.map(d => d.tst));
+    const hit = live.find(t => t && String(t.number || '').replace(/\D/g, '') === String(selM[1]).padStart(5, '0'));
+    if (!hit) return bad('NO TST RECORD EXISTS',
+      'مفيش TST بالرقم ' + selM[1] + '. الموجود: ' + (live.map(t => t.number).join(' ') || 'مفيش') + '.');
+  }
   if (!all && selM && !P.tst){
     const pick = del.filter(d => String((d.tst && d.tst.number) || '').replace(/\D/g, '') === String(selM[1]).padStart(5, '0'));
     if (!pick.length) return bad('NO TST RECORD EXISTS', 'مفيش TST متمسوح بالرقم ده.');
@@ -8977,9 +8986,11 @@ function issueExchange(P, ending){
 
   const segRange = 'S1-' + P.segments.length;
   /* لو فيه مسافرين تانيين على السجل، سطور مستنداتهم بتفضل — التبادل بيخص مستند واحد بس */
+  /* سطر FA بتاع المستند المتبدل بيتشال، وسطور FO القديمة بتفضل —
+     كل تبادل بيضيف FO بيوصل للمستند اللي قبله (سلسلة) */
   const others = (P.fareLines || []).filter(l => {
     const x = String(l.text || '');
-    return x.indexOf(old.num) < 0 && !/^FO /.test(x);
+    return x.indexOf(old.num) < 0;
   });
   const othersHaveFA = others.some(l => /^FA /.test(String(l.text || '')));
   if (othersHaveFA){
@@ -8995,6 +9006,8 @@ function issueExchange(P, ending){
       'سطور مستندات المسافرين التانيين فضلت زي ما هي. التحصيل الزيادة: ' + money(nt.currency, nt.total) + '.' +
       (refundedIdx.length ? ' الكوبون اللي اترد قبل التبادل (' + refundedIdx.map(i => i + 1).join(', ') + ') فضل مسترد في التذكرة الجديدة كمان، فمينفعش يترد تاني.' : ''));
   }
+  /* سطور FO القديمة بتفضل (سلسلة التبادل)، والجديد بيتضاف بعدها */
+  const oldFoLines = others.filter(l => /^FO /.test(String(l.text || '')));
   P.fareLines = [
     /* نفس شكل الإصدار العادي: المكتب ورقم الوكيل، ومش placeholder */
     { text: (ownerPtc === 'INF' ? 'FA INF ' : 'FA PAX ') + newNum + '/ET' + (P.segments[0] ? P.segments[0].al : old.airline) + '/' + nt.currency + nt.total.toFixed(2) + '/' +
@@ -9003,6 +9016,7 @@ function issueExchange(P, ending){
     { text: 'FE PAX ' + (nt.refundable ? 'REFUNDABLE' : 'NONREF') + ' RESTRICTIONS APPLY' },
     { text: 'FM PAX ' + (P.fmLine || '*C*0.00') },
     { text: 'FP PAX ' + fopUsed + '/' + segRange },
+    ...oldFoLines,
     { text: 'FO ' + P.foLine },
     { text: 'FV PAX ' + (P.segments[0] ? P.segments[0].al : old.airline) }
   ];
