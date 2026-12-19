@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 109 -->
+<!-- AMADEUS-SIM BUILD 110 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -2454,6 +2454,13 @@ const ENTRIES = [
     note:'The airline answers an SSR. HE SSR lists every code in this build.',
     status:'v', src:SRC.ssrGuide, srcName:'Reservations essentials' },
 
+  { code:'GRPF', handler:'GRPF', cat:'pnr',
+    en:'Group fare SSR: the free text the airline reads for the group',
+    syn:'SRGRPF-<free text>',
+    ex:'SRGRPF-BEST POSSIBLE FARE',
+    note:'Stored as SSR GRPF YY <text>. Documented examples: BEST POSSIBLE FARE and SETTLED FARE.',
+    status:'v', src:SRC.groupCreate, srcName:'How to create a group PNR (Cryptic)' },
+
   { code:'OS', handler:'OS', cat:'pnr',
     en:'Other service information (no airline reply)',
     syn:'OS<airline> <text>',
@@ -2495,6 +2502,13 @@ const ENTRIES = [
     ex:'FXG',
     note:'Run it after ST/16A created the chargeable SSR. The seat fee here is a training value, not an airline price.',
     status:'v', src:SRC.seatsPnr, srcName:'How to book, price and issue a chargeable seat (Cryptic)' },
+
+  { code:'EMD', handler:'EMD', cat:'ticketing',
+    en:'Electronic miscellaneous document: the document for a paid service',
+    syn:'FXG (price) > TMI/FP-<form of payment> > TTM (issue)   |   TWD (display)   |   TRDC (void)   |   TRF (refund)',
+    ex:'TTM',
+    note:'An EMD is not a flight ticket: it carries its own number, its own RFISC and its own refund path.',
+    status:'v', src:SRC.emdIssue, srcName:'How to issue an EMD (Cryptic)' },
 
   { code:'TMI', handler:'TMI', cat:'pnr',
     en:'Set the form of payment on a TSM before the EMD is issued',
@@ -2559,6 +2573,13 @@ const ENTRIES = [
     ex:'SS1Y1',
     note:'Short sell and long sell both documented.',
     status:'v', src:SRC.sell, srcName:'How to sell a flight (Cryptic)' },
+
+  { code:'SG', handler:'SG', cat:'sell',
+    en:'Sell seats from availability into a group PNR',
+    syn:'SS<count><class><line>/SG   |   SS<count><class><line>/PG',
+    ex:'SS4Y1/SG',
+    note:'Group sell: the number of seats goes in front of the class. /PG puts the group on waitlist instead. A group PNR needs NG first.',
+    status:'v', src:SRC.groupCreate, srcName:'How to create a group PNR (Cryptic)' },
 
   { code:'NM', handler:'NM', cat:'pnr',
     en:'Name element (adult, child, infant)',
@@ -5104,6 +5125,9 @@ const COND = {
   'SEGMENT DOES NOT EXIST':           [431,   'رقم السيجمنت مش على الحجز. اعرض الحجز (RT) وشوف الأرقام.'],
   'INVALID SEGMENT':                  [506,   'رقم السيجمنت غلط أو مش موجود في الحجز.'],
   'INVALID PASSENGER':                [506,   'رقم المسافر مش على الحجز. اعرض الحجز وشوف ترتيب الأسماء.'],
+  /* كرسي لرضيع: الكتالوج مفيهوش نص أوضح للكرسي والرضيع، فالنص المطبوع 506 زي ما هو
+     والشرح هنا بس بيقول السبب. */
+  'INFANT CANNOT BE SEATED':          [506,   'الرضيع مابياخدش كرسي، فمينفعش تحدد له كرسي برقمه. اختار البالغين والأطفال بس: ST/16A أو ST/16A/P1.'],
   'INVALID LINE NUMBER':              [2722,  'رقم السطر اللي كتبته مش موجود في الشاشة الحالية.'],
   'CHECK LINE NUMBER':               [42,    'رقم العنصر مش موجود في الحجز.'],
   'NO PNR FOUND FOR ':                [4199,  'مفيش حجز بالريسورد لوكيتر ده.'],
@@ -5149,7 +5173,7 @@ const COND = {
   'ONE MEAL PER PASSENGER PER SEGMENT': [2364, 'وجبة واحدة بس لكل مسافر على السيجمنت.'],
   'MEAL NOT PERMITTED - SEGMENT NOT CONFIRMED': [1472, 'الوجبة مش مسموحة على السيجمنت ده.'],
   'WEAP MUST BE ENTERED AS NN':       [506,   'WEAP بيتكتب NN مش HK.'],
-  'FREE TEXT REQUIRED FOR ':          [4249,  'العنصر ده محتاج نص حر.'],
+  'FREE TEXT REQUIRED FOR':           [4249,  'العنصر ده محتاج نص حر.'],
   'PASSENGER ASSOCIATION REQUIRED FOR ': [1950, 'العنصر ده لازم يتحدد معاه المسافر.', 'PASSENGER ASSOCIATION REQUIRED FOR '],
   'AREA NOT AVAILABLE':               [156,   'المنطقة/الشاشة مش متاحة في النسخة دي.'],
   'NO AIR SEGMENTS':                  [251,   'مفيش سيجمنتس هوائية على الحجز.'],
@@ -6543,6 +6567,13 @@ function cmdTTP(entry){
   if (!Object.keys(P.issuedPax).length && (P.ticketNumbers || []).length){
     P.ticketNumbers.forEach((t, i) => { P.issuedPax[i + 1] = t; });
   }
+  /* تذكرة اتلغت بـ TRDC مش إصدار ساري: المسافر بيرجع مستحق لتذكرة جديدة على نفس السجل */
+  const voidedPrev = {};
+  Object.keys(P.issuedPax || {}).forEach(k => {
+    const num = P.issuedPax[k];
+    if (num && typeof ticketIsVoided === 'function' && ticketIsVoided(P, num)){ voidedPrev[k] = num; delete P.issuedPax[k]; }
+  });
+  if (!Object.keys(P.issuedPax).length && P.ticketed) P.ticketed = false;
   const pending = names.map((_, i) => i + 1).filter(i => !P.issuedPax[i]);
   /* TST مسعّر لمسافر واحد (FXP/P<n>) مايتصدرش لغيره */
   const tstPax = (P.tst && P.tst.forPax) || null;
@@ -6598,6 +6629,9 @@ function cmdTTP(entry){
   });
   P.ticketed = true;
   P.ticketing = { type:'OK', date: ddmmm(now) };
+  /* خط FA بتاع المستند الملغي بيتشال — رقم ميت مايفضلش على السجل، والتذكرة الجديدة بتاخد مكانه */
+  const deadNums = Object.keys(voidedPrev).map(k => voidedPrev[k]);
+  if (deadNums.length) P.fareLines = (P.fareLines || []).filter(l => !deadNums.some(n => String(l.text || '').indexOf(n) >= 0));
   const hasBlock = (P.fareLines || []).some(l => /^FB /.test(String(l.text || '')));
   P.fareLines = (P.fareLines || []).concat(hasBlock ? faLines : faLines.concat([
     { text: 'FB PAX 0000000000 TTP/RT OK ETICKET' },
@@ -6620,7 +6654,9 @@ function cmdTTP(entry){
   if (note) return good(note + P.display(),
     'ملاحظة تدريب: الرضيع ما بيسافرش لوحده — لازم يكون معاه شخص بالغ على نفس الحجز. ده مش رفض من أماديوس، ده تنبيه إن الحجز بالشكل ده مش مقبول في الواقع.');
   return good(P.display(),
-    'التذكرة اتصدرت لـ ' + issuedNow + '. لاحظ خط FA — ده رقم التذكرة الإلكترونية، و FB بيقول إنها اتصدرت بأمر TTP. ' +
+    'التذكرة اتصدرت لـ ' + issuedNow + '.' +
+    (deadNums.length ? ' المستند الملغي (' + deadNums.join(', ') + ') اتشال من السجل واتصدر مكانه رقم جديد.' : '') +
+    ' لاحظ خط FA — ده رقم التذكرة الإلكترونية، و FB بيقول إنها اتصدرت بأمر TTP. ' +
     'من اللحظة دي الاسم مينفعش يتغير، و FA مينفعش يتلغي.' +
     (still.length ? ' باقي على الحجز من غير تذكرة: ' + still.map(i => 'P' + i).join(', ') + ' — تصدرهم بـ TTP/P' + still.join(',') + '.' : ''));
 }
@@ -7450,6 +7486,11 @@ function dmy(d){
   return ddmmm(x) + String(x.getFullYear()).slice(2);
 }
 
+/* اسم المسافر زي ما بيتطبع في صفوف الخدمات: LAST/FIRST TITLE */
+function whoLabelOf(P, pax){
+  const who = P.names[Number(pax || 1) - 1];
+  return who ? ((who.last || '') + '/' + (who.first || '') + (who.title ? ' ' + who.title : '')).trim() : paxLabelOf(P);
+}
 function paxLabelOf(P){
   if (!P || !P.names.length) return '';
   const n = P.names[0];
@@ -7457,6 +7498,15 @@ function paxLabelOf(P){
 }
 
 /* ---------- التذكرة الإلكترونية ---------- */
+/* المستند الملغي (void) مش إصدار ساري — السجل بيرجع قابل لإصدار تذكرة جديدة */
+function ticketIsVoided(P, num){
+  if (!P || !num) return false;
+  const key = normalizeTicketNumber(num);
+  if (P.docVoided && P.docVoided[key]) return true;
+  const rec = (P.tickets || []).find(x => normalizeTicketNumber(x.num) === key);
+  return !!(rec && rec.voided);
+}
+
 function ticketOf(P, onlyNum){
   if (!P) return null;
   if (!onlyNum && P.eticket) return P.eticket;
@@ -7495,7 +7545,8 @@ function ticketOf(P, onlyNum){
     fe: f.refundable ? 'REFUNDABLE' : 'NONREFUNDABLE',
     /* الغرامة اللي على الـTST (ATC) لازم تبان على الورقة كمان، مش على FXE بس */
     penalty: Math.max(0, Math.round(((t.exchTotal || 0) - (f.total || 0)) * 100) / 100),
-    sac: String(num).replace(/\D/g, '').slice(-5)
+    sac: String(num).replace(/\D/g, '').slice(-5),
+    voided: ticketIsVoided(P, num)
   };
   const built = P.eticket;
   if (onlyNum){ P.eticket = built; return Object.assign({}, built); }
@@ -8078,22 +8129,60 @@ function seatFeeIn(cur){
 }
 function chargeableSeatSsrs(P){ return (P.ssrs || []).filter(el => el.chargeable); }
 
+/* خدمة من الكتالوج اتضافت كـSSR: بنقرا الكود والمسافر والسيجمنت من نص الـSSR نفسه */
+function ssrServiceInfo(el){
+  const text = String((el && el.text) || '');
+  const m = /^SSR\s+([A-Z0-9]{4})\s+([A-Z0-9]{2})\s*(?:HK|KK|NN|DK|KL|UC|UN)?\s*(\d{1,2})?\s*(.*)$/.exec(text);
+  if (!m) return null;
+  const code = m[1].toUpperCase();
+  if (typeof BAG_SERVICES === 'undefined') return null;
+  const svc = BAG_SERVICES.find(x => x.code === code);
+  if (!svc || !svc.sell || !(svc.amount > 0)) return null;
+  const rest = m[4] || '';
+  const pax = Number((/\/P(\d{1,2})\b/.exec(rest) || [])[1] || 1);
+  /* من غير /S الخدمة على أول سيجمنت — بنسيبها 0 وبنحلها بعدين على رقم عنصر السيجمنت */
+  const seg = Number((/\/S(\d{1,2})\b/.exec(rest) || [])[1] || 0);
+  return { code, al: m[2], pax, seg, svc };
+}
+
 function cmdFXG(entry, P){
-  /* الكرسي اللي اتعمل له TSM مابيتسعّرش تاني — ده كان بيعمل EMD مكرر لنفس الكرسي */
-  const all = chargeableSeatSsrs(P);
-  const seats = all.filter(el => {
+  const hasTsm = (code, pax, seg) => (P.tsms || []).some(t =>
+    String(t.code || '').toUpperCase() === String(code || '').toUpperCase() &&
+    Number(t.pax || 1) === Number(pax || 1) && Number(t.seg || 1) === Number(seg || 1));
+
+  /* 1) كرسي مدفوع: ST/16A */
+  const seatEvery = chargeableSeatSsrs(P);
+  const seats = seatEvery.filter(el => {
     const ps = el.practiceSeat || {};
     const key = String(ps.seat || '') + '#' + String(ps.segNum || '') + '#' + String(ps.person || 1);
     return !(P.tsms || []).some(t => (t.rfic === '0B5' || t.rfisc === '0B5') && t.seatKey === key);
   });
-  if (!all.length) return bad('NO SEAT REQUEST',
-    'مفيش كرسي مدفوع على الحجز. الكرسي المدفوع بيتحجز برقمه: ST/16A — ساعتها الـSSR بيطلع بعلامة / وSEE RTSTR.');
-  if (!seats.length) return bad('NO SEAT REQUEST',
-    'كل كرسي مدفوع على الحجز ليه TSM بالفعل. مفيش حاجة جديدة تتسعّر — TQM بيعرض الموجود، وTMI بيعدّل شكل الدفع.');
-  const segs = P.numbered().filter(e => e.kind === 'seg');
+  /* 2) خدمة من كتالوج الخدمات بسعر معلن: XBAG وأمثالها */
+  const segList = P.numbered().filter(e => e.kind === 'seg');
+  const firstSegNum = segList.length ? segList[0].num : 1;
+  const svcEvery = (P.ssrs || []).map(ssrServiceInfo).filter(Boolean).map(x => Object.assign({}, x, {
+    segNum: x.seg || firstSegNum
+  }));
+  const svcs = svcEvery.filter(x => !hasTsm(x.code, x.pax, x.segNum));
+
+  /* مفيش خدمة تتسعّر: الرد لازم يقول كده، مش يسكت. النص ده مفيش له كود في جدول رسايل الهوست
+     عندنا، فبيتطبع زي ما هو ومكتوب في الشرح إنه ملاحظة تدريب. */
+  if (!seatEvery.length && !svcEvery.length) return bad('NO SERVICE TO PRICE',
+    'مفيش خدمة مدفوعة على الحجز تتسعّر. الـSSR المجاني زي WCHR أو VGML مالوش TSM — الخدمات المدفوعة بتيجي برقم الخدمة: ST/16A للكرسي أو FWK من كتالوج الخدمات. ' +
+    '(نص الرسالة ده مش من جدول رسايل الهوست — ملاحظة تدريب.)');
+  if (!seats.length && !svcs.length) return bad('NO SERVICE TO PRICE',
+    'كل خدمة مدفوعة على الحجز ليها TSM أو EMD بالفعل، فمفيش حاجة جديدة تتسعّر. TQM بيعرض الموجود، وTMI بيعدّل شكل الدفع. ' +
+    '(نص الرسالة ده مش من جدول رسايل الهوست — ملاحظة تدريب.)');
+
+  const segs = segList;
   const rows = [];
   P.tsms = P.tsms || [];
   const before = P.tsms.length;
+  const rowOf = (pax, who, oc, srv, seg, dt, cur, amount) =>
+    String(pax).padStart(2, '0') + ' ' + whoLabelOf(P, pax).padEnd(18) + paxPtc(who) +
+    '  ' + oc + ' ' + srv + ' 1  ' + (seg ? seg.al : '') + String(seg ? seg.flt : '').padEnd(5) + ' ' +
+    ddmmm(dt) + '  ' + cur + amount + '  ' + cur + '0  ' + cur + amount;
+
   seats.forEach(el => {
     const ps = el.practiceSeat || {};
     const segEl = segs.find(x => x.num === Number(ps.segNum)) || segs[0];
@@ -8103,23 +8192,33 @@ function cmdFXG(entry, P){
     const amount = seatFeeIn(cur);
     const pax = Number(ps.person || 1);
     const dt = seg ? (seg.dt instanceof Date ? seg.dt : (parseDDMMM(seg.dt) || simNow())) : simNow();
-    const who = P.names[pax - 1];
-    const whoLabel = who ? ((who.last || '') + '/' + (who.first || '') + (who.title ? ' ' + who.title : '')).trim() : paxLabelOf(P);
-    rows.push(String(pax).padStart(2, '0') + ' ' + whoLabel.padEnd(18) + paxPtc(who) +
-      '  0B5 RQST 1  ' + (seg ? seg.al : '') + String(seg ? seg.flt : '').padEnd(5) + ' ' +
-      ddmmm(dt) + '  ' + cur + amount + '  ' + cur + '0  ' + cur + amount);
+    rows.push(rowOf(pax, P.names[pax - 1], '0B5', 'RQST', seg, dt, cur, amount));
     P.tsms.push({ n: P.tsms.length + 1, type: 'P', code: '0B5', al: seg ? seg.al : '',
       cur, amount, rfic: '0B5', rfisc: '0B5', rficGroup: 'A', desc: 'CHARGEABLE SEAT', weight: 0, rate: 0,
       issued: false, seg: segEl ? segEl.num : 1, org: seg ? seg.org : '', dst: seg ? seg.dst : '',
       pax, seat: ps.seat || '', seatKey: String(ps.seat || '') + '#' + String(ps.segNum || '') + '#' + String(ps.person || 1) });
   });
+
+  svcs.forEach(x => {
+    const segEl = segs.find(e => e.num === x.segNum) || segs[0];
+    const seg = segEl ? segEl.ref : P.segments[0];
+    const cur = bagCur(P);
+    const amount = x.svc.amount;
+    const dt = seg ? (seg.dt instanceof Date ? seg.dt : (parseDDMMM(seg.dt) || simNow())) : simNow();
+    rows.push(rowOf(x.pax, P.names[x.pax - 1], x.svc.rfic, x.code, seg, dt, cur, amount));
+    P.tsms.push({ n: P.tsms.length + 1, type: 'P', code: x.code, al: seg ? seg.al : '',
+      cur, amount, rfic: x.svc.rfic, desc: x.svc.desc, weight: 10, rate: Math.round(amount / 10),
+      issued: false, seg: segEl ? segEl.num : 1, org: seg ? seg.org : '', dst: seg ? seg.dst : '',
+      pax: x.pax, fromCatalogue: true });
+  });
+
   const L = ['PASSENGER          PTC  OC   SRV NP  PR  FLGT   DATE  FARE    TAX    TOTAL'];
   rows.forEach(r => L.push(r));
   P.tsms.slice(before).forEach(t => L.push('TSM ' + t.n + ' STORED ' + money(t.cur, t.amount)));
   ev('FXG', { tsms: P.tsms.length - before });
   return ok(L.join('\n'),
-    'الكرسي المدفوع اتسعّر واتعمل له TSM برقمه. السعر هنا قيمة تدريبية ثابتة محوّلة لعملة السيجمنت، ' +
-    'مش سعر شركة الطيران الحقيقي. بعد كده: TMI/FP-CASH لشكل الدفع، و TTM لإصدار الـEMD.');
+    'الخدمات المدفوعة اتسعّرت واتعمل لها TSM بأرقامها. سعر الكرسي قيمة تدريبية ثابتة، وسعر خدمة الكتالوج هو اللي اتعلن في FXK. ' +
+    'بعد كده: TMI/FP-CASH لشكل الدفع، و TTM لإصدار الـEMD.');
 }
 
 function cmdTQM(entry, P){
@@ -8547,6 +8646,8 @@ function cmdTRDC(entry, P){
   const refunded = tk.refunded || (Array.isArray(tk.coupons) && tk.coupons.length && tk.coupons.every(c => c.status === 'R'));
   if (refunded){
     (tk.coupons || []).forEach(c => { c.status = 'O'; });
+    P.docStatus = P.docStatus || {};
+    P.docStatus[normalizeTicketNumber(tk.num)] = (tk.coupons || []).map(() => 'O');
     tk.refunded = false;
     if (P.refund && String(P.refund.doc) === String(tk.num)) P.refund = null;
     if (P.fareLines) P.fareLines.forEach(l => {
@@ -8559,6 +8660,13 @@ function cmdTRDC(entry, P){
   }
 
   tk.voided = true;
+  /* الحالة بتتسجل على الحجز نفسه، عشان تفضل ظاهرة بعد أي إعادة بناء للمستند (TWD/TTP) */
+  P.docVoided = P.docVoided || {};
+  P.docVoided[normalizeTicketNumber(tk.num)] = true;
+  const vrec = (P.tickets || []).find(x => normalizeTicketNumber(x.num) === normalizeTicketNumber(tk.num));
+  if (vrec) vrec.voided = true;
+  P.docStatus = P.docStatus || {};
+  P.docStatus[normalizeTicketNumber(tk.num)] = (tk.coupons || []).map(() => 'V');
   (tk.coupons || []).forEach(c => { c.status = 'V'; });
   if (P.fareLines) P.fareLines.forEach(l => {
     if (String(l.text || '').indexOf(number) >= 0) l.text = String(l.text).replace('/ET', '/VT');
@@ -8608,12 +8716,16 @@ function atcEntry(entry){
   if (/^TJQ/.test(entry)) return cmdTJQ(entry, P);
 
   if (/^TTP/.test(entry)){
-    if (!P.ticketed) return null;                 /* الإصدار الأول: cmdTTP */
+    /* تذكرة اتلغت بـ TRDC مش إصدار ساري — TTP يمشي على مسار الإصدار العادي مش على ALREADY TICKETED */
+    const allVoided = (P.ticketNumbers || []).length &&
+      (P.ticketNumbers || []).every(n => typeof ticketIsVoided === 'function' && ticketIsVoided(P, n));
+    if (!P.ticketed || allVoided) return null;    /* الإصدار الأول أو إصدار جديد بعد void: cmdTTP */
     const t = P.tst;
     const exch = !!(t && (t.mode === 'M' || t.mode === 'R') && !t.exchanged);
     if (!exch){
       /* لسه فيه مسافرين من غير تذاكر؟ الإصدار الجزئي بيكمّل في cmdTTP */
-      const pending = P.names.map((_, i) => i + 1).filter(i => !(P.issuedPax && P.issuedPax[i]));
+      const pending = P.names.map((_, i) => i + 1).filter(i =>
+        !(P.issuedPax && P.issuedPax[i] && !(typeof ticketIsVoided === 'function' && ticketIsVoided(P, P.issuedPax[i]))));
       if (pending.length) return null;
       if (!t) return bad('NEED TST',
         'مفيش TST على الحجز. التبادل بيمشي: FXE أو FXF للعرض بس، FXQ أو FXO لتخزين TST، وبعدها TTP.');
@@ -8924,7 +9036,8 @@ function practiceSeatEntry(entry,p){
   const requested=m[2];
   const assigned=/^(\d{1,3})([A-F]+)$/.exec(requested);
   const names=m[3] ? m[3].split(',').map(Number) : p.names.map((_,i)=>i+1).filter(i=>p.names[i-1].ptc!=='INF');
-  if (!names.length || new Set(names).size!==names.length || names.some(i=>!p.names[i-1] || p.names[i-1].ptc==='INF')) return bad('INVALID PASSENGER');
+  if (names.some(i => p.names[i-1] && p.names[i-1].ptc === 'INF')) return bad('INFANT CANNOT BE SEATED');
+  if (!names.length || new Set(names).size !== names.length || names.some(i => !p.names[i-1])) return bad('INVALID PASSENGER');
   const seats=assigned ? [...assigned[2]].map(l=>String(Number(assigned[1]))+l) : [];
   if (seats.length && names.length!==seats.length) return bad('PASSENGER ASSOCIATION REQUIRED FOR ');
   if (assigned && (!TRAINING_SEAT_ROWS.includes(Number(assigned[1])) || new Set(seats).size!==seats.length || seats.some(s=>TRAINING_SEAT_BLOCKED.has(s)))) return bad('SEAT NOT AVAILABLE');
