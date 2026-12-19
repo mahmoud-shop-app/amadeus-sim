@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 128 -->
+<!-- AMADEUS-SIM BUILD 129 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -1279,7 +1279,12 @@ const AIRPORTS = {
   AMM: { city: 'AMMAN',        country: 'JO', name: 'QUEEN.ALIA',   ar: 'عمّان',     tz: 3, ll: [31.723, 35.993]},
   KWI: { city: 'KUWAIT',       country: 'KW', name: 'KUWAIT.INTL',  ar: 'الكويت',    tz: 3, ll: [29.24, 47.969]},
   DOH: { city: 'DOHA',         country: 'QA', name: 'HAMAD.INTL',   ar: 'الدوحة',    tz: 3, ll: [25.273, 51.608]},
-  AUH: { city: 'ABU.DHABI',    country: 'AE', name: 'ABU.DHABI.INTL', ar: 'أبوظبي',  tz: 4, ll: [24.433, 54.651]}
+  AUH: { city: 'ABU.DHABI',    country: 'AE', name: 'ABU.DHABI.INTL', ar: 'أبوظبي',  tz: 4, ll: [24.433, 54.651]},
+  /* مطارات مصر الداخلية — عشان المسارات المحلية وسعر محلي (C TKT-D) */
+  HRG: { city: 'HURGHADA',        country: 'EG', name: 'HURGHADA.INTL', ar: 'الغردقة',   tz: 2, ll: [27.178, 33.799]},
+  SSH: { city: 'SHARM.EL.SHEIKH', country: 'EG', name: 'SHARM.EL.SHEIKH.INTL', ar: 'شرم الشيخ', tz: 2, ll: [27.977, 34.395]},
+  LXR: { city: 'LUXOR',           country: 'EG', name: 'LUXOR.INTL', ar: 'الأقصر',    tz: 2, ll: [25.671, 32.706]},
+  ASW: { city: 'ASWAN',           country: 'EG', name: 'ASWAN.INTL', ar: 'أسوان',     tz: 2, ll: [23.964, 32.820]}
 };
 
 /* المسافة الميلادية بين مطارين (great circle) — بتستخدم في TPM بتاع FQD */
@@ -1437,6 +1442,15 @@ const ROUTES = {
 /* الأسعار: base = أرخص سعر اقتصادي (Light) بعملة المسار.
    mul = معامل الدرجة، والضرايب لكل اتجاه. */
 const FARES = {
+  /* محلي مصري: أجرة بالجنيه وضريبة مصر بس */
+  CAIHRG: { cur:'EGP', base:2400, tax:[['EG',120]] },
+  HRGCAI: { cur:'EGP', base:2400, tax:[['EG',120]] },
+  CAISSH: { cur:'EGP', base:2650, tax:[['EG',120]] },
+  SSHCAI: { cur:'EGP', base:2650, tax:[['EG',120]] },
+  CAILXR: { cur:'EGP', base:2100, tax:[['EG',120]] },
+  LXRCAI: { cur:'EGP', base:2100, tax:[['EG',120]] },
+  CAIASW: { cur:'EGP', base:2250, tax:[['EG',120]] },
+  ASWCAI: { cur:'EGP', base:2250, tax:[['EG',120]] },
   CDGJFK: { cur:'EUR', base:620,  tax:[['FR',38],['US',92],['YR',180]] },
   JFKCDG: { cur:'EUR', base:640,  tax:[['US',40],['FR',34],['YR',180]] },
   CAILHR: { cur:'EGP', base:8900,  tax:[['EG',405],['GB',1873],['YR',620]] },
@@ -1477,8 +1491,23 @@ const PENALTY_RULES = {
   FLX:  { chg: 1500, cxl: 2000 },
   FULL: { chg: 0,    cxl: 0 }
 };
-function penaltyAmount(family, kind, currency){
-  const p = PENALTY_RULES[family] || PENALTY_RULES.LGT;
+/* غرامات المسار المحلي — أقل من الدولية، عشان التذكرة المحلية أرخص من الغرامة الدولية */
+const DOMESTIC_PENALTY_RULES = {
+  LGT:  { chg: 900, cxl: 1100 },
+  STD:  { chg: 400, cxl: 500 },
+  FLX:  { chg: 300, cxl: 400 },
+  FULL: { chg: 0,   cxl: 0 }
+};
+/* محلي = كل المطارات في نفس البلد */
+function isDomesticRoute(org, dst){
+  const A = (typeof AIRPORTS !== 'undefined') ? AIRPORTS : {};
+  const o = A[org], d = A[dst];
+  if (!o || !d || !o.country || !d.country) return false;
+  return o.country === d.country;
+}
+function penaltyAmount(family, kind, currency, domestic){
+  const table = domestic ? DOMESTIC_PENALTY_RULES : PENALTY_RULES;
+  const p = table[family] || table.LGT;
   const v = kind === 'CXL' ? p.cxl : p.chg;
   const r = (typeof RATES !== 'undefined' && RATES[currency] && RATES.EGP) ? RATES[currency].r / RATES.EGP.r : 1;
   return Math.round(v * r);
@@ -1584,8 +1613,9 @@ function fareFor(org, dst, cls){
 /* نصوص قواعد التذكرة — نص توضيحي للتدريب (الأسطر متبع فيها شكل عرض أماديوس) */
 function fareRules(fare, category){
   const c = fare.currency, base = fare.base;
-  const changeFee = penaltyAmount(fare.family, 'CHG', c);
-  const cancelFee = penaltyAmount(fare.family, 'CXL', c);
+  const dom = isDomesticRoute(fare.org, fare.dst);
+  const changeFee = penaltyAmount(fare.family, 'CHG', c, dom);
+  const cancelFee = penaltyAmount(fare.family, 'CXL', c, dom);
   const head = [
     'FARE COMPONENT  1    ADT ' + fare.org + fare.dst + ' ' + fare.basis.slice(0,2) + '  ' + fare.basis + '  PU 1 S',
     'FCL: ' + fare.basis + '  TRF:  21 RULE: ' + (fare.family === 'LGT' ? '6L2B' : 'M725') + ' BK:  ' + fare.basis[0],
@@ -1859,7 +1889,7 @@ const CURRENCY_OF = {
 /* الشركات: الاسم، المحاور، والمدن اللي بتخدمها من محاورها */
 const NETWORK = [
   { al:'MS', name:'EGYPTAIR', ar:'مصر للطيران', hubs:['CAI'], fleet:['738','320','789','77W'],
-    dests:'LHR DXB DOH IST JED RUH KWI AUH AMM FRA CDG AMS MAD FCO ATH CMN ADD JNB NBO BEY BGW KRT TUN ALG' },
+    dests:'LHR DXB DOH IST JED RUH KWI AUH AMM FRA CDG AMS MAD FCO ATH CMN ADD JNB NBO BEY BGW KRT TUN ALG HRG SSH LXR ASW' },
   { al:'BA', name:'BRITISH AIRWAYS', ar:'بريتيش إيرويز', hubs:['LHR'], fleet:['320','32Q','777','789','388'],
     dests:'CAI DXB DOH IST JED RUH KWI AUH AMM FRA MUC CDG AMS MAD FCO ZRH VIE ATH CMN ADD JNB SIN HKG PEK CAN PVG DEL BOM NRT BKK KUL SYD JFK EWR YYZ ORD MCT BAH CMB MLE MNL' },
   { al:'EK', name:'EMIRATES', ar:'طيران الإمارات', hubs:['DXB'], fleet:['77W','388'],
@@ -8130,7 +8160,7 @@ function cmdFO(entry, P){
 
 /* ---------- الإصدار بعد التعديل ---------- */
 function issueExchange(P, ending){
-  const t = P.tst, tk = ticketForPax(P, t && t.paxTarget);
+  const t = P.tst, tk = exchangeDocFor(P, t && t.paxTarget);
   if (!tk) return bad('NO TICKET TO EXCHANGE', 'مفيش تذكرة قديمة.');
   if (!P.foLine) return bad('ORIGINAL ISSUE NOT PRESENT', 'خط FO مش موجود. اعمله بـ FO*L<رقم سطر FA> قبل الإصدار.');
   const fopUsed = P.fopLine || t.exchFop || ('O/' + tk.fop);
@@ -8278,8 +8308,19 @@ function ticketForPax(P, n){
   return ticketOf(P, rec.num);
 }
 
-function atcNumbers(P){
-  const tk = ticketForPax(P, P.tst && P.tst.paxTarget);
+/* المستند اللي التبادل بيمشي عليه: /P<n> لو اتحدد، وإلا المستند اللي في FO، وإلا آخر مستند */
+function exchangeDocFor(P, target){
+  if (target) return ticketForPax(P, target);
+  if (P.foLine){
+    const m = /(\d{3}-?\d{10})/.exec(String(P.foLine));
+    if (m && (P.ticketNumbers || []).some(n => normalizeTicketNumber(n) === normalizeTicketNumber(m[1])))
+      return ticketOf(P, m[1]);
+  }
+  return ticketOf(P);
+}
+
+function atcNumbers(P, target){
+  const tk = exchangeDocFor(P, target);
   if (!tk) return null;
   /* نفس دالة التسعير بتاعة FXP: اتجاه واحد لسيجمنت واحد، وذهاب وعودة للزوج */
   const itf = itineraryFare(P.segments);
@@ -8295,7 +8336,7 @@ function atcNumbers(P){
   const oldTax = pick(taxSh);
   const oldTotal = Math.round((oldBase + oldTax) * 100) / 100;
   const newBase = fare.base, newTax = fare.taxTotal, newTotal = fare.total;
-  const penalty = penaltyAmount(tk.family, 'CHG', tk.currency);
+  const penalty = penaltyAmount(tk.family, 'CHG', tk.currency, !ticketIntl(P, tk));
   const diff = newTotal - oldTotal;
   const grand = diff + penalty;
   return {
@@ -8371,7 +8412,7 @@ function cmdATCPrice(entry, P){
   if (code === 'FXI'){
     /* involuntary: يعتمد على CAT33 مرفوضة */
   }
-  const n = atcNumbers(P);
+  const n = atcNumbers(P, target);
   if (!n) return bad('NO FARE FOR ITINERARY', 'مفيش سعر مسجّل للمسار/الدرجة دي في المحاكي.');
 
   if (informative){
@@ -8590,6 +8631,17 @@ function couponShares(total, n){
   return out;
 }
 
+/* التذكرة دولية لو أي سيجمنت منها بين بلدين. segs على التذكرة أرقام سيجمنتات في السجل */
+function ticketIntl(P, tk){
+  const all = P.segments || [];
+  const nums = (tk.segs || []).map(n => Number(n));
+  let segs = all.filter((g, i) => nums.indexOf(Number(g.num || i + 1)) >= 0);
+  /* مفيش تطابق لأرقام السيجمنتات: التذكرة بتمثل الرحلة كلها */
+  if (!segs.length) segs = all;
+  if (!segs.length) return true;
+  return !segs.every(g => isDomesticRoute(g.org, g.dst));
+}
+
 function refundRecord(P, tk, opts){
   opts = opts || {};
   const cur = tk.currency;
@@ -8597,7 +8649,9 @@ function refundRecord(P, tk, opts){
   const own = (P.tickets || []).find(x => String(x.num) === String(tk.num));
   const person = own ? P.names[own.pax - 1] : null;
   const docPax = person ? ((person.last || '') + '/' + (person.first || '') + (person.title ? ' ' + person.title : '')).trim() : paxLabelOf(P);
-  const cancelFee = penaltyAmount(tk.family, 'CXL', tk.currency);
+  /* محلي ولا دولي؟ من مطارات التذكرة نفسها (segs أرقام سيجمنتات، مش كائنات) */
+  const docIntl = ticketIntl(P, tk);
+  const cancelFee = penaltyAmount(tk.family, 'CXL', tk.currency, !docIntl);
   /* كوبون واحد = قيمته هو: نصيبه من الأجرة والضرايب */
   const nCp = Math.max(1, (tk.coupons || []).length);
   /* القيمة بتتحسب على الكوبونات اللي بتترد في السجل ده — بأنصبة مجموعها = إجمالي المستند */
@@ -8618,7 +8672,7 @@ function refundRecord(P, tk, opts){
       const part = sumOf(sh);
       return { code: t.code, amount: part, refund: part };
     }),
-    edited: {}, processed: false, remark: null, waiver: null, intl: true
+    edited: {}, processed: false, remark: null, waiver: null, intl: docIntl
   };
   if (opts.penalty != null) rec.penalty = opts.penalty;
   else if (tk.refundable) rec.penalty = cancelFee;
@@ -10335,8 +10389,9 @@ function ruleBody(fare, cat){
   const body = r.body.filter(l => !/^\s*PAGE\s+\d+\s*\/\s*\d+/.test(l) && !/^\s*\*{4,}/.test(l));
   if (cat === 'PE' || cat === 'VC' || cat === 'VR'){
     const c = fare.currency;
-    const chg = penaltyAmount(fare.family, 'CHG', c);
-    const cxl = penaltyAmount(fare.family, 'CXL', c);
+    const dom = isDomesticRoute(fare.org, fare.dst);
+    const chg = penaltyAmount(fare.family, 'CHG', c, dom);
+    const cxl = penaltyAmount(fare.family, 'CXL', c, dom);
     body.push('',
       (cat === 'VR' ? 'REFUND CHARGE ' : 'CHANGE FEE ') + c + ' ' + (cat === 'VR' ? cxl : chg) + '.00 MUST BE CODED AS OB IN THE TAX FIELD.',
       'TAX CODE FOR THE FEE IS AIRLINE SPECIFIC - CONFIRM IN THE RULE.');
@@ -10494,8 +10549,9 @@ function cmdFWR(entry, P){
   const fare = pickFare(P, 1);
   if (!fare) return bad('NEED PRICING - PRICE FIRST', 'FWR بيجي بعد التسعير: اعمل FXP أو FXX الأول.');
   const c = fare.currency;
-  const chg = penaltyAmount(fare.family, 'CHG', c);
-  const cxl = penaltyAmount(fare.family, 'CXL', c);
+  const dom = isDomesticRoute(fare.org, fare.dst);
+  const chg = penaltyAmount(fare.family, 'CHG', c, dom);
+  const cxl = penaltyAmount(fare.family, 'CXL', c, dom);
   const L = ['FWR' + (opt ? '/' + opt : ''), 'MINI RULES - ' + fare.basis, ''];
   L.push('CHANGES');
   L.push('  ANY TIME BEFORE DEPARTURE   CHARGE ' + c + ' ' + chg.toFixed(2));
