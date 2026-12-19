@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 201 -->
+<!-- AMADEUS-SIM BUILD 202 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -966,6 +966,19 @@ html,body{overflow-x:hidden}
 .ph-icons .gsess{background:#2FA83C;color:#0B120C;border:0;border-radius:2px;padding:2px 7px;font-size:12.5px}
 .ph-icons .gscroll{color:#3FBF4A;font-size:11px;padding:1px 3px;border:1px solid #3FBF4A;border-radius:2px;line-height:1.1}
 
+
+/* ===== BUILD 202: الرِيل أيقونات بس زي أماديوس — مفيش ليبلز، والزرار على قد الأيقونة ===== */
+#app{grid-template-columns:1fr clamp(40px,3vw,50px)}
+#rail{width:100% !important;padding:6px 0;gap:4px}
+#rail .rico{width:100% !important;height:auto !important;min-height:36px;padding:9px 2px !important;gap:0;justify-content:center;align-items:center}
+#rail .rico .ri{font-size:17px}
+#rail .rl{display:none !important}
+@media (max-width:760px){
+  #app{grid-template-columns:1fr 34px !important}
+  #rail{width:34px !important;padding:4px 0;gap:3px}
+  #rail .rico{width:30px !important;min-height:30px;padding:0 !important}
+  #rail .rico .ri{font-size:15px}
+}
 </style>
 </head>
 <body>
@@ -1128,9 +1141,9 @@ html,body{overflow-x:hidden}
   </div>
 
   <div id="rail">
-    <button class="rico" type="button" id="catalog-open" title="Help"><span class="ri">?</span><span class="rl">Help</span></button>
-    <button class="rico" type="button" title="Quality Monitor"><span class="ri">&#10003;</span><span class="rl">Quality<br>Monitor</span></button>
-    <button class="rico" type="button" title="Smart Flows"><span class="ri">&#9654;</span><span class="rl">Smart<br>Flows</span></button>
+    <button class="rico" type="button" id="catalog-open" title="Help" aria-label="Help"><span class="ri">?</span></button>
+    <button class="rico" type="button" title="Quality Monitor" aria-label="Quality Monitor"><span class="ri">&#10003;</span></button>
+    <button class="rico" type="button" title="Smart Flows" aria-label="Smart Flows"><span class="ri">&#9654;</span></button>
   </div>
 </div>
 
