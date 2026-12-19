@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 121 -->
+<!-- AMADEUS-SIM BUILD 123 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -8483,7 +8483,21 @@ function refundRecord(P, tk, opts){
   };
   if (opts.penalty != null) rec.penalty = opts.penalty;
   else if (tk.refundable) rec.penalty = cancelFee;
-  if (opts.taxOnly){ rec.farePaid = 0; rec.taxRefund = tk.taxTotal; }
+  /* الغرامة على المستند مرة واحدة: قاعدة السعر بتحسبها على التذكرة، مش على كل كوبون.
+     فلو الكوبونات اتردت واحد ورا التاني، الغرامة اتخصمت خلاص ومابتتخصمش تاني.
+     (ده اختيار المحاكي — مفيش مصدر عندنا لطريقة الاسترداد المتجزئ.) */
+  if (rec.penalty && !opts.penalty && P.penaltyCharged &&
+      P.penaltyCharged[(typeof normalizeTicketNumber === 'function' ? normalizeTicketNumber(tk.num) : String(tk.num || ''))])
+    rec.penalty = 0;
+  if (opts.taxOnly){
+    /* استرداد ضرايب بس: الأجرة بتفضل مدفوعة ومستخدمة (مابترجعش)، والضرايب بترجع كاملة،
+       ومفيش غرامة إلغاء — الأجرة المحتجزة هي اللي بتقوم مقام الغرامة.
+       (ده اختيار المحاكي: مفيش مصدر عندنا لطريقة استرداد الضرايب لوحدها.) */
+    rec.farePaid = Math.round(tk.base * share * 100) / 100;
+    rec.fareUsed = rec.farePaid;
+    rec.taxRefund = Math.round(tk.taxTotal * share * 100) / 100;
+    rec.penalty = 0;
+  }
   return rec;
 }
 
@@ -8639,7 +8653,11 @@ function cmdTRF(entry, P){
     return bad('REFUND ALREADY PROCESSED', 'كل كوبونات التذكرة دي اتعملها استرداد بالفعل (كلها R)، ومينفعش تستردها تاني.');
   if (!opts.coupon && openCpns.length && openCpns.length < (tk.coupons || []).length)
     opts.coupons = openCpns;
-  if (!tk.refundable && !/\/ATC\/INV/.test(raw) && !/WA/.test(raw))
+  if (opts.taxOnly && tk.refundable)
+    return bad('TAX REFUND ONLY NOT APPLICABLE - FARE IS REFUNDABLE',
+      'السعر ده قابل للاسترداد، فمفيش سبب تسيب الأجرة وتاخد الضرايب بس. اعمل استرداد كامل: TRF<رقم التذكرة> أو TRF<رقم التذكرة>/C<الكوبون>. ' +
+      'استرداد الضرايب لوحده للأسعار غير القابلة للاسترداد، اللي الأجرة فيها مابتترجعش. (نص الرسالة ده مش من جدول رسايل الهوست — ملاحظة تدريب.)');
+  if (!tk.refundable && !opts.taxOnly && !/\/ATC\/INV/.test(raw) && !/WA/.test(raw))
     return bad('REFUND NOT PERMITTED - NON REFUNDABLE FARE',
       'قاعدة السعر ' + tk.basis + ' غير قابلة للاسترداد. الحل: استرداد لا إرادي (TRF/L6/ATC/INV) أو waiver من شركة الطيران (TRFU/WA<كود>).');
   if (opts.coupon != null){
@@ -8653,10 +8671,18 @@ function cmdTRF(entry, P){
   if (opts.atc && opts.full){
     return processRefund(P, rec, 'ATC');
   }
+  if (opts.taxOnly)
+    return ok(refundBlock(rec),
+      'استرداد ضرايب بس على سعر غير قابل للاسترداد: الأجرة ' + money(rec.currency, rec.farePaid) +
+      ' مابتترجعش (بتظهر مدفوعة ومستخدمة)، والضرايب ' + money(rec.currency, rec.taxRefund) +
+      ' بترجع كاملة، ومفيش غرامة إلغاء. بعد TRFP المستند بيتقفل — الكوبونات R والسطر ERMS — فمينفعش تسافر عليه بعد كده. ' +
+      '(اختيار المحاكي: مفيش مصدر عندنا لطريقة استرداد الضرايب لوحدها.)');
   return ok(refundBlock(rec),
     (opts.atc ? 'ATC جهّز سجل الاسترداد بنفسه من قاعدة السعر (CAT33): الأجرة والضرايب وغرامة الإلغاء. ' :
       'ده سجل الاسترداد. الأجرة المدفوعة، المستخدم (صفر = تذكرة غير مستعملة)، الضرايب، والإجمالي. ') +
-    'عدّل اللي محتاجه بـ TRFU، وبعدين TRFP للتنفيذ.');
+    'عدّل اللي محتاجه بـ TRFU، وبعدين TRFP للتنفيذ. ' +
+    'الغرامة بتتخصم مرة واحدة على المستند (قاعدة السعر بتحسبها على التذكرة مش على كل كوبون)، ' +
+    'فلو استردت كوبون ورا كوبون ماتدفعش الغرامة مرتين — وده اختيار المحاكي لأن مفيش مصدر عندنا لطريقة الاسترداد المتجزئ.');
 }
 
 function cmdTRFT(entry, P){
@@ -8762,10 +8788,15 @@ function processRefund(P, rec, how){
     }
     setDocCoupons(P, tk.num, tk.coupons.map(c => c.status || 'O'));
   }
-  /* خط FA بيتحول ET→ER لما المستند كله يبقى مسترد */
-  if (P.fareLines && tk && !rec.couponList) P.fareLines.forEach(l => {
+  /* خط FA بيتحول ET→ER لما المستند كله يبقى مسترد — سواء مرة واحدة أو كوبون ورا كوبون */
+  if (P.fareLines && tk && (!rec.couponList || tk.refunded)) P.fareLines.forEach(l => {
     if (String(l.text || '').indexOf(tk.num) >= 0) l.text = String(l.text).replace('/ET', '/ER');
   });
+  /* نسجّل إن الغرامة اتخصمت على المستند ده، عشان ما تتخصمش تاني على كوبون تاني */
+  if (rec.penalty){
+    P.penaltyCharged = P.penaltyCharged || {};
+    P.penaltyCharged[(typeof normalizeTicketNumber === 'function' ? normalizeTicketNumber(rec.doc) : String(rec.doc || ''))] = true;
+  }
   const total = refundTotal(rec);
   const seq = String(Math.floor(100000 + Math.random() * 899999));
   const line = seq + ' ' + rec.doc.slice(0, 3) + ' ' + rec.doc.slice(4) + ' ' +
