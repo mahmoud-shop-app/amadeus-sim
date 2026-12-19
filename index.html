@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 144 -->
+<!-- AMADEUS-SIM BUILD 145 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5162,6 +5162,8 @@ const COND = {
   'GROUP RESTRICTED':                 [2115,  'إصدار تذاكر المجموعة مش في المحاكي: بيتعمل مع شركة الطيران بره الشاشة. المحاكي بيقف عند TST المجموعة مسعّر مع الـtour code والـendorsement.'],
   'NEED GROUP NAME':                  [1980,  'محتاج اسم مجموعة على الحجز: NG<عدد المسافرين><اسم المجموعة>.'],
   /* اسم مجموعة قصير: مفيش نص بكده في جدول رسايل الهوست، فالنص المطبوع ده بتاعنا (ملاحظة تدريب). */
+  'REFUND NOT PERMITTED - DOCUMENT EXCHANGED': [5078, 'المستند ده اتبدل بتذكرة جديدة، فقيمته بقت على التذكرة الجديدة. الاسترداد بيتعمل على المستند الساري بس. (النص المطبوع من المحاكي.)', 'REFUND NOT PERMITTED - DOCUMENT EXCHANGED'],
+  'REFUND EXCEEDS DOCUMENT VALUE':    [5078, 'مجموع اللي رجع على المستند يعدّي المدفوع عليه — استرداد مزدوج. الفحص ده حماية في المحاكي. (النص المطبوع من المحاكي.)', 'REFUND EXCEEDS DOCUMENT VALUE'],
   'INVALID PASSENGER TYPE CODE':      [4213,  'نوع المسافر مش من الأنواع اللي المحاكي بيسعّرها. المسموح: ADT (بالغ) · CHD (طفل) · INF (رضيع) · INS (رضيع بمقعد، بيتسعّر رضيع).'],
   'GROUP NAME TOO SHORT':             [1980,  'اسم المجموعة لازم 3 حروف على الأقل. الاسم اللي حرفين بيرفضه أماديوس. (النص المطبوع ده بتاع المحاكي — مفيش كود مطابق في جدول الهوست.)', 'GROUP NAME TOO SHORT'],
   'RESTRICTED/NEED GROUP NAME':       [3085,  'بيع المجموعة محتاج اسم مجموعة الأول: NG<عدد><اسم>.'],
@@ -9302,6 +9304,16 @@ function cmdTRF(entry, P){
     return bad('REFUND ALREADY PROCESSED', 'كل كوبونات التذكرة دي اتعملها استرداد بالفعل (كلها R)، ومينفعش تستردها تاني.');
   if (!opts.coupon && openCpns.length && openCpns.length < (tk.coupons || []).length)
     opts.coupons = openCpns;
+  /* مستند اتبدل (exchange): كوبوناته E — فلوسه اتحوّلت لتذكرة جديدة، فمفيش استرداد عليه.
+     من غير الفحص ده الوكيل يقدر يسترد الأصل والجديدة، والعميل ياخد فلوسه مرتين. */
+  const exchKey = normalizeTicketNumber(tk.num);
+  const exchCpns = (P.docStatus && P.docStatus[exchKey]) || [];
+  const exchanged = (P.oldTicket && normalizeTicketNumber(P.oldTicket.num) === exchKey) ||
+    (exchCpns.length > 0 && exchCpns.every(c => c === 'E'));
+  if (exchanged)
+    return bad('REFUND NOT PERMITTED - DOCUMENT EXCHANGED',
+      'المستند ' + tk.num + ' اتبدل بتذكرة جديدة (كوبوناته E)، وقيمته اتحوّلت على التذكرة الجديدة. ' +
+      'الاسترداد بيتعمل على المستند الساري الجديد بس. (النص المطبوع ده بتاع المحاكي — مفيش كود مطابق في جدول الهوست.)');
   if (typeof ticketIsVoided === 'function' && ticketIsVoided(P, tk.num))
     return bad('DOCUMENT ALREADY VOID', 'المستند ده اتلغى (void). مفيش استرداد على مستند ملغي — الاسترداد بيتعمل على تذكرة سارية، والإلغاء بيرجّع القيمة كاملة أصلًا.');
   if (opts.taxOnly && tk.refundable)
@@ -9498,6 +9510,22 @@ function cmdTRFP(entry, P){
   const rec = P.refund;
   if (!rec) return bad('NO REFUND RECORD', 'مفيش سجل استرداد. اكتب TRF الأول.');
   if (rec.processed) return bad('REFUND ALREADY PROCESSED', 'الاسترداد اتنفّذ بالفعل. مينفعش يتنفذ مرتين.');
+  /* شبكة أمان أخيرة: مجموع اللي رجع على المستند مايتعداش اللي اتدفع عليه */
+  if (!rec.emd){
+    /* المدفوع على المستند كله (مش على الكوبون الواحد) — عشان استرداد كوبون ورا كوبون يبقى مسموح */
+    const doc = rec.ticket || {};
+    const paid = (doc.base != null ? Number(doc.base) : (rec.farePaid || 0)) +
+      (doc.taxTotal != null ? Number(doc.taxTotal) : (rec.taxRefund || 0));
+    const key = normalizeTicketNumber(rec.doc);
+    const already = (P.refundLog || [])
+      .filter(x => x.rec && x.rec.processed && normalizeTicketNumber(x.rec.doc) === key)
+      .reduce((a, x) => a + refundTotal(x.rec), 0);
+    if (already + refundTotal(rec) > paid + 0.01)
+      return bad('REFUND EXCEEDS DOCUMENT VALUE',
+        'المستند ' + rec.doc + ' مدفوع عليه ' + money(rec.currency, paid) + '، واترد عليه قبل كده ' + money(rec.currency, already) +
+        '. السجل ده هيرجّع ' + money(rec.currency, refundTotal(rec)) + '، والإجمالي يعدّي المدفوع — الاسترداد مرفوض. ' +
+        '(النص المطبوع ده بتاع المحاكي — حماية من الاسترداد المزدوج.)');
+  }
   return processRefund(P, rec, rec.atc ? 'ATC' : 'MANUAL');
 }
 
@@ -9576,7 +9604,18 @@ function cmdTRDC(entry, P){
   } else return bad('INVALID FORMAT', 'صيغ TRDC: TRDC/L<رقم سطر FA> · TRDC/TK<رقم التذكرة> · TRDC<رقم التسلسل من التقرير>.');
   if (!number) return notAvail('مفيش رقم مستند على العنصر ده.');
 
-  /* EMD: لو الرقم لسطر TSM صادر، بنلغيه هو كمان */
+  /* الـvoid للمستند المسجل اللي لسه مااتأكدش: المسترد (ERMS) أو الملغي (VTMS) مابيرجعش حيّ */
+  const voidKey = normalizeTicketNumber(number);
+  const voidSt = (P.docStatus && P.docStatus[voidKey]) || [];
+  const wasRefunded = voidSt.some(c => c === 'R') ||
+    (P.fareLines || []).some(l => String(l.text || '').indexOf(String(number)) >= 0 && /\/ER\b/.test(String(l.text)));
+  if (wasRefunded)
+    return notAvail('المستند ' + number + ' اتعمل عليه استرداد (ERMS). الـvoid بيتعمل على مستند مسجل لسه مااتأكدش ولا اترد — ' +
+      'استرداد اتم خلاص، فمينفعش ترجّعه حيّ بـTRDC.');
+  if (typeof ticketIsVoided === 'function' && ticketIsVoided(P, number))
+    return notAvail('المستند ' + number + ' ملغي بالفعل (VTMS).');
+
+  /* EMD: لو الرقم لسطر TSM صادر، بنلغيه كمان */
   const tsm = (P.tsms || []).find(t => t.emd && String(t.emd).replace(/-/g, '') === String(number).replace(/-/g, ''));
   if (tsm){
     if (tsm.voided) return notAvail('الـEMD ' + tsm.emd + ' ملغي بالفعل.');
