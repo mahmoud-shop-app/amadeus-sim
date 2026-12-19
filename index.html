@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 97 -->
+<!-- AMADEUS-SIM BUILD 98 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -3109,6 +3109,8 @@ class PNR {
     else if (this.saved) L.push('--- RLR ---');
     L.push(this.rpLine(this.locator));
     if (!this.saved && this.receivedFrom) L.push('RF ' + this.receivedFrom);
+    /* سطر 0 في حجز المجموعة: الباقي من غير اسم وعدد الأسماء المسجلة */
+    if (this.groupName && this.group) L.push('0.' + String(this.group.left).padStart(3) + this.groupName + '  NM: ' + this.group.named);
     const els = opts.elements || this.numbered();
     els.forEach(el => {
       if (el.kind === 'name'){
@@ -5366,6 +5368,23 @@ function sellEcho(seg, num){
 
 function cmdSS(entry){
   if (!Sim.pnr) return noPnr();
+  /* بيع مجموعة: SS<عدد><درجة><سطر>/SG للبيع و /PG لقائمة الانتظار
+     المصدر: Service Hub «How to create a group PNR (Cryptic)» */
+  const gm = /^SS(\d{1,2})([A-Z])(\d{1,2})\/(SG|PG)$/.exec(entry);
+  if (gm){
+    if (!Sim.pnr.groupName) return bad('RESTRICTED/NEED GROUP NAME', 'بيع المجموعة محتاج اسم مجموعة الأول: NG<عدد><اسم>.');
+    const n = Number(gm[1]);
+    const seg = Sim.pnr.segments[Number(gm[3]) - 1];
+    if (!seg) return bad('INVALID LINE NUMBER', 'مفيش سيجمنت بالرقم ' + gm[3] + '. اعرض الحجز وشوف أرقام السيجمنتات.');
+    seg.cls = gm[2];
+    seg.pax = n;
+    seg.status = gm[4] === 'SG' ? 'DK' : 'DW';
+    Sim.pnr.logChange('OS', 'GROUP ' + gm[4] + ' ' + n + gm[2] + ' S' + gm[3]);
+    ev('SS', { group: gm[4], pax: n, cls: gm[2] });
+    return ok(Sim.pnr.display(),
+      (gm[4] === 'SG' ? 'بيع مجموعة' : 'قائمة انتظار مجموعة') + ': ' + n + ' كرسي في الدرجة ' + gm[2] + ' على السيجمنت ' + gm[3] + '. ' +
+      'سعر المجموعة بيتحسب بإيدك — مفيش تسعير أوتوماتيك للمجموعات. راجع تأكيد الشركة قبل ما تسعّر.');
+  }
 
   // Direct sell: normal count at the end; PE before the count requests waitlist.
   let m = /^SS([A-Z]{2})(\d{1,4})([A-Z])(\d{1,2}[A-Z]{3})([A-Z]{3})([A-Z]{3})(PE)?([1-9]\d?)$/.exec(entry);
@@ -5454,19 +5473,39 @@ function cmdSI(entry){
 }
 
 /* ---------------- NM : names ---------------- */
-/* NG — اسم المجموعة على الحجز (حجز المجموعات بيبدأ بالاسم ده) */
+/* NG — حجز المجموعات: NG<عدد المسافرين><اسم المجموعة>، مثال NG20TOURGROUP
+   المصدر: Service Hub «How to create a group PNR (Cryptic)» — حتى 99 مسافر، الاسم حتى 53 حرف. */
 function cmdNG(entry){
   if (!Sim.pnr) return noPnr();
   if (Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'بعد الإصدار مينفعش تضيف أو تغيّر اسم مجموعة.');
-  const m = /^NG(.+)$/.exec(entry);
-  if (!m) return bad('NEED GROUP NAME', 'NG<اسم المجموعة> — مثال: NGTRAINING GROUP.');
-  const name = m[1].trim();
+  const m = /^NG(\d{1,2})([A-Z0-9][A-Z0-9 ]{1,52})$/.exec(entry);
+  if (!m) return bad('NEED GROUP NAME', 'NG<عدد المسافرين><اسم المجموعة> — مثال: NG20TOURGROUP (من 1 لـ99 مسافر، والاسم لحد 53 حرف).');
+  const total = Number(m[1]);
+  if (total < 1 || total > 99) return bad('NEED GROUP NAME', 'عدد مسافري المجموعة من 1 لـ99.');
+  const name = m[2].trim();
   if (name.length < 3) return bad('NEED GROUP NAME', 'اسم المجموعة لازم يكون 3 حروف على الأقل.');
   Sim.pnr.groupName = name;
-  Sim.pnr.logChange('NG', name);
-  ev('NG', { name });
+  Sim.pnr.group = { total, left: total, named: 0 };
+  Sim.pnr.logChange('NG', String(total) + name);
+  ev('NG', { name, total });
   return ok(Sim.pnr.display(),
-    'الحجز بقى حجز مجموعة باسم "' + name + '". من هنا ينفع تضيف أكتر من 9 مسافرين، والبيع بيبقى بند مجموعة (/SG) وسعر المجموعة بيختلف عن السعر العادي.');
+    'الحجز بقى حجز مجموعة: ' + total + ' مسافر باسم "' + name + '". سطر 0 بيعرض الباقي من غير اسم وعدد الأسماء اللي اتسجلت. ' +
+    'الأسماء بتتسجل عادي بـ NM، والبيع بيبقى بند مجموعة (SS<عدد><درجة><سطر>/SG). اسم المجموعة يتعدّل بـ 0/<الاسم الجديد> قبل ما تقفل الترانزاكشن بس.');
+}
+
+/* 0/<اسم جديد> — تعديل اسم المجموعة قبل نهاية الترانزاكشن */
+function cmdGroupRename(entry){
+  if (!Sim.pnr) return noPnr();
+  if (!Sim.pnr.groupName) return bad('GROUP NOT APPLICABLE', 'مفيش اسم مجموعة على الحجز. ابدأ بـ NG<عدد><اسم>.');
+  if (Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'بعد الإصدار مينفعش تغيّر اسم المجموعة.');
+  const m = /^0\/([A-Z0-9][A-Z0-9 ]{1,52})$/.exec(entry);
+  if (!m) return bad('NEED GROUP NAME', '0/<اسم المجموعة> — مثال: 0/TRAVELGROUP');
+  const old = Sim.pnr.groupName;
+  Sim.pnr.groupName = m[1].trim();
+  Sim.pnr.logChange('NG', Sim.pnr.groupName);
+  ev('NG', { rename: true });
+  return ok('** WARNING PAX NAME CHANGED. CHECK NAME BEFORE EOT **\n' + Sim.pnr.display(),
+    'اسم المجموعة اتغيّر من "' + old + '" لـ "' + Sim.pnr.groupName + '". التغيير مسموح قبل نهاية الترانزاكشن بس — بعد ER الاسم بيتقفل.');
 }
 
 function cmdNM(entry){
@@ -5494,6 +5533,8 @@ function cmdNM(entry){
   if (seatedBefore + count > 9 && !Sim.pnr.groupName)
     return bad('NAMES EXCEED 9 - NEED CORPORATION/GROUP NAME',
       'الحجز العادي بياخد 9 مسافرين بالكتير. لعشرة أو أكتر لازم حجز مجموعة: NG<اسم المجموعة> الأول، وبعدها البيع بيبقى مجموعة (/SG) وسعر المجموعة بيختلف.');
+  if (Sim.pnr.group && Sim.pnr.group.named + count > Sim.pnr.group.total)
+    return bad('CHECK NUMBER IN GROUP', 'المجموعة اسمها ' + Sim.pnr.group.total + ' مسافر، ومفيش مكان لأسماء أكتر من كده.');
   firsts.slice(0, count).forEach(fp => {
     let ptc = 'ADT', dob = null, clean = fp;
     const chd = /\(\s*CHD\/(\d{2}[A-Z]{3}\d{2})\s*\)/.exec(fp);
@@ -5506,6 +5547,11 @@ function cmdNM(entry){
   });
   if (inf){
     Sim.pnr.names.push({ last, first: inf.first, title: '', ptc:'INF', dob: inf.dob, inf: null });
+  }
+  /* عدّاد المجموعة: كل اسم مسجل بيقلّل الباقي وبيزوّد عدّاد الأسماء */
+  if (Sim.pnr.group){
+    Sim.pnr.group.named += count;
+    Sim.pnr.group.left = Math.max(0, Sim.pnr.group.total - Sim.pnr.group.named);
   }
   ev('NM', { last, count });
   /* الاسم الزيادة على عدد الكراسي بيوقف الإصدار (NAMES/NUMBER UNEQUAL) — نقولها هنا بدري وبالحل */
@@ -6396,6 +6442,10 @@ function cmdTTP(entry){
   const tstPax = (P.tst && P.tst.forPax) || null;
   if (tstPax && opt.pax.length && opt.pax[0] !== tstPax)
     return bad('NO TST', 'الـTST المسعّر على الحجز لـ P' + tstPax + ' بس. سعّر للمسافر ده الأول: FXP/P' + opt.pax[0] + '.');
+  if (Sim.pnr.groupName)
+    return bad('GROUP RESTRICTED',
+      'إصدار تذاكر المجموعة مش في المحاكي: مفيش أمر موثّق لإصدار تذاكر مجموعة — ده بيتعمل مع شركة الطيران بره الشاشة. ' +
+      'المحاكي بيقف عند TST المجموعة مسعّر (TTK) مع الـtour code والـendorsement.');
   const targets = opt.pax.length ? opt.pax : (tstPax ? [tstPax] : pending);
   if (!targets.length) return bad('INVALID - TICKET ALREADY ISSUED',
     'كل المسافرين على الحجز عندهم تذاكر. لو محتاج إعادة إصدار، ده مسار تاني (Amadeus Ticket Changer).');
@@ -6710,7 +6760,8 @@ function runEntry(raw){
   if (m) return cmdFlightInfo(Number(m[1]));
   if (/^SI/.test(entry)) return cmdSI(entry);
   if (/^SS/.test(entry)) return cmdSS(entry);
-  if (/^NG[A-Z0-9]/.test(entry)) return cmdNG(entry);
+  if (/^NG\d/.test(entry)) return cmdNG(entry);
+  if (/^0\/[A-Z0-9]/.test(entry)) return cmdGroupRename(entry);
   if (/^NM/.test(entry)) return cmdNM(entry);
   if (/^AP/.test(entry)) return cmdAP(entry);
   if (/^TK/.test(entry)) return cmdTK(entry);
@@ -8432,7 +8483,21 @@ function ssrHelp(){
   return ok(L.join('\n'));
 }
 
+/* SRGRPF-<نص>: SSR المجموعة. النص بعد الشرطة حر — أمثلة موثّقة: BEST POSSIBLE FARE و SETTLED FARE */
+function cmdSRGroup(entry){
+  const P = activePnr();
+  if (!P) return noPnr();
+  const m = /^SR\s*GRPF\s*-\s*(.+)$/.exec(entry);
+  if (!m) return bad('INVALID FORMAT', 'SRGRPF-<النص> — مثال: SRGRPF-BEST POSSIBLE FARE');
+  const text = 'SSR GRPF YY ' + m[1].trim();
+  if (!P.ssrs.some(r => r.text === text)) P.ssrs.push({ text });
+  ev('SR', { code: 'GRPF' });
+  return ok(P.display(),
+    'الـSSR ده بيقول إن سعر المجموعة لسه ما اتحسبش — لازم تسعّر المجموعة بإيدك على الـTST. النص اللي بعد الشرطة حر (BEST POSSIBLE FARE أو SETTLED FARE).');
+}
+
 function ssrEntry(entry){
+  if (/^SR\s*GRPF/.test(entry)) return cmdSRGroup(entry);
   const P = activePnr();
   if (!P) return null;
   if (/^SR\s*\*?[A-Z]{4}/.test(entry) || /^SR\s/.test(entry)) return cmdSR(entry, P);
