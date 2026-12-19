@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 119 -->
+<!-- AMADEUS-SIM BUILD 120 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6075,9 +6075,17 @@ function cmdRTTN(){
 function cmdRTSVC(entry){
   if (!Sim.pnr) return noPnr();
   if (!Sim.pnr.segments.length) return bad('NO AIR SEGMENTS', 'مفيش سيجمنت في الحجز عشان تعرض معلوماته.');
-  const m = /^RTSVC(\d+)?$/.exec(entry);
-  const idx = m && m[1] ? parseInt(m[1], 10) - 1 : 0;
-  const s = Sim.pnr.segments[idx];
+  /* RTSVC · RTSVC3 · RTSVC/S3 — الرقم هو رقم العنصر زي ما هو مطبوع في RT */
+  const m = /^RTSVC(?:\/S)?(\d+)?$/.exec(entry);
+  if (!m) return bad('INVALID FORMAT', 'RTSVC لوحده يعرض السيجمنت الأول، أو RTSVC/S<رقم العنصر> — مثال: RTSVC/S3');
+  let s;
+  if (m[1]){
+    const n = parseInt(m[1], 10);
+    s = (typeof segByElement === 'function' ? segByElement(Sim.pnr, n) : null) || Sim.pnr.segments[n - 1];
+    if (!s) return bad('SEGMENT DOES NOT EXIST', 'مفيش سيجمنت بالرقم ده في الحجز. الأرقام هي نفس أرقام RT.');
+  } else {
+    s = Sim.pnr.segments[0];
+  }
   if (!s) return bad('SEGMENT DOES NOT EXIST', 'رقم السيجمنت مش موجود.');
   const alName = (AIRLINES[s.al] || {}).name || s.al;
   const out = [
@@ -6145,6 +6153,33 @@ function docCountOf(p){
   if (!p) return 0;
   return (p.ticketNumbers || []).length + (p.tickets || []).length + (p.manualTickets || []).length +
          (p.svcs || []).length + (p.emds || []).length + (p.fareLines || []).length;
+}
+/* المستندات السارية بس: الملغية (VTMS) والمستردة مش بتمنع الإلغاء */
+function ticketIsLive(P, rec){
+  if (!P || !rec) return false;
+  if (rec.voided || rec.refunded) return false;
+  const id = (typeof normalizeTicketNumber === 'function') ? normalizeTicketNumber(rec.num) : String(rec.num || '');
+  if (P.docVoided && P.docVoided[id]) return false;
+  if (typeof ticketIsVoided === 'function' && ticketIsVoided(P, rec.num)) return false;
+  const own = (P.docStatus || {})[id];
+  if (own && own.length && own.every(x => x === 'V' || x === 'R')) return false;
+  const tk = P.eticket;
+  if (tk && (typeof normalizeTicketNumber !== 'function' || normalizeTicketNumber(tk.num) === id)){
+    if (tk.refunded) return false;
+    const cs = (tk.coupons || []).map(c => c.status);
+    if (cs.length && cs.every(x => x === 'V' || x === 'R')) return false;
+  }
+  return true;
+}
+function liveDocCount(P){
+  if (!P) return 0;
+  let n = 0;
+  (P.tickets || []).forEach(rec => { if (ticketIsLive(P, rec)) n++; });
+  (P.emds || []).forEach(e => {
+    const t = e.tsm || {};
+    if (!t.voided && !t.refunded && !e.refunded && !e.voided) n++;
+  });
+  return n;
 }
 const DOC_FIELDS = ['ticketed','ticketNumbers','tickets','issuedPax','ticketComplete','manualTickets','fareLines',
   'svcs','emds','eticket','oldTicket','foLine','tsms','refund','fop','fopLine','fmLine','tjq','tst'];
@@ -6853,7 +6888,7 @@ function cmdSB(entry){
 function cmdXI(entry){
   if (!Sim.pnr) return noPnr();
   /* سجل مصدَّر: إلغاء كل السيجمنتات بيسيب تذكرة/EMD من غير رحلة — لازم المستند يتلغي الأول */
-  if (typeof docCountOf === 'function' && docCountOf(Sim.pnr))
+  if (typeof liveDocCount === 'function' && liveDocCount(Sim.pnr))
     return bad('PNR HAS DOCUMENTS - CANCEL DOCUMENT FIRST',
       'الحجز عليه تذكرة أو EMD، فإلغاء كل السيجمنتات بيسيب المستند معلّق من غير رحلة. ' +
       'الغي المستند الأول (void للتذكرة أو الـEMD في نفس يوم الإصدار، أو استرداد) وبعدها XI. ' +
@@ -6862,7 +6897,9 @@ function cmdXI(entry){
   Sim.pnr.segments = [];
   Sim.pnr.tst = null;
   ev('XI', { removed: n });
-  return ok(Sim.pnr.display(), 'كل سيجمنتس السفر اتشالت من الحجز. باقي العناصر (الاسم، الاتصال، الملاحظات) زي ما هي — امسحها بـ XE لو مش محتاجها. لو الحجز مصدر، التذكرة القديمة بتفضل على الحجز لحد ما تعمل إعادة إصدار (ATC) أو استرداد.');
+  const leftover = (Sim.pnr.ssrs || []).length + (Sim.pnr.svcs || []).length;
+  return ok(Sim.pnr.display(), 'كل سيجمنتس السفر اتشالت من الحجز. باقي العناصر (الاسم، الاتصال، الملاحظات) زي ما هي — امسحها بـ XE لو مش محتاجها.' +
+    (leftover ? ' الخدمات (SSR/SVC) فضلت على الحجز من غير سيجمنت: ده اختيار المحاكي — في الحقيقة الخدمة مربوطة بسيجمنت، وسيبتها عشان تشوف حالة السجل لما السيجمنت يمشي.' : ''));
 }
 
 /* ---------------- RM / RC ---------------- */
@@ -7071,7 +7108,7 @@ function runEntry(raw){
     }
     return r;
   }
-  if (entry === 'RTSVC') return cmdRTSVC(entry);
+  if (/^RTSVC/.test(entry)) return cmdRTSVC(entry);
   if (/^RH[AG]?$/.test(entry)) return cmdPnrHistory(entry,Sim.pnr);
   if (/^RT/.test(entry)) return cmdRT(entry);
   if (/^FXP/.test(entry)) return pricePnr(entry, true);
@@ -9554,6 +9591,8 @@ function emdBlock(P, e){
     L.push('FARE  F ' + money(t.cur, t.amount));
     L.push('TOTAL    ' + money(t.cur, t.amount));
     L.push('FP  ' + (t.fop || 'NONREF'));
+    L.push('EMD STATUS  ' + (t.voided ? 'VOID EMD ' + (t.voidedEmd || t.emd || e.num || '')
+      : (t.refunded ? 'REFUNDED EMD ' + (t.emd || e.num || '') : ((t.emd || e.num) ? 'ISSUED EMD ' + (t.emd || e.num) : 'OPEN'))));
     L.push('');
   }
   return L.join('\n').trim();
