@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 116 -->
+<!-- AMADEUS-SIM BUILD 117 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -2261,7 +2261,7 @@ const ENTRIES = [
     note:"Adds a training SSR only. Nothing is sent to an airline.",status:'p',batch:6,src:SRC.service,srcName:"How to add Special Service Requests (Cryptic)" },
 
   { code:"SP",handler:"SP",cat:'pnr',en:"Split passengers from a saved PNR",syn:"SP<pax number or range>",ex:"SP2",
-    note:"Only unpriced, unticketed PNRs with shared air segments. Then RF, EF, RF, ET.",status:'p',batch:7,src:SRC.split,srcName:"How to split a PNR (Cryptic)" },
+    note:"Shared air segments; a priced record splits with its TST, but a record with a ticket or an EMD does not. Then RF, EF, RF, ET.",status:'p',batch:7,src:SRC.split,srcName:"How to split a PNR (Cryptic)" },
   { code:"EF",handler:"EF",cat:'pnr',en:"File the associate PNR and return to the parent",syn:"EF",ex:"EF",
     note:"Enter received-from on the associate before EF. Enter RF on the parent and finalize with ET.",status:'p',batch:7,src:SRC.split,srcName:"How to split a PNR (Cryptic)" },
   { code:"NU",handler:"NU",cat:'pnr',en:"Update a passenger name",syn:"NU<pax>/<given name and title> | NU<pax>/1<surname>/<given name and title>",ex:"NU2/PAX MR",
@@ -9706,8 +9706,17 @@ function trainingSplitEntry(entry){
       Sim.split=null;
       return good(entry==='ER' ? tx.parent.display() : `${result.out} SP-${tx.child.locator}`);
     }
-    /* أي إدخال تاني بيمشي على المسار العادي (TQM، FXK، TWD…) على السجل اللي على الشاشة */
-    return null;
+    /* تقسيم تاني والأول لسه مفتوح: لو التابع اتحفظ، بنقفل التقسيم ونكمل على الأصل */
+    if (/^SP(?:[0-9]|\s)/.test(entry)){
+      if (tx.phase === 'child' || !(tx.child && tx.child.locator))
+        return bad('FINISH THE SPLIT FIRST',
+          'التقسيم اللي قبله لسه مفتوح: كمّل الـPNR التابع (RF ثم EF) وبعدها اقسم تاني. (نص الرسالة ده مش من جدول رسايل الهوست — ملاحظة تدريب.)');
+      Sim.split = null;
+      Sim.pnr = tx.parent;
+    } else {
+      /* أي إدخال تاني بيمشي على المسار العادي (TQM، FXK، TWD…) على السجل اللي على الشاشة */
+      return null;
+    }
   }
   if (entry==='EF') return bad('CHECK FORMAT','EF بيحفظ الـPNR التابع (associate) جوه عملية تقسيم. مفيش تقسيم مفتوح دلوقتي، فمفيش حاجة تتحفظ.');
   if (!/^SP(?:[0-9]|\s)/.test(entry)) return null;
@@ -9718,11 +9727,20 @@ function trainingSplitEntry(entry){
   const docs = (p.ticketNumbers || []).length + Object.keys(p.issuedPax || {}).length +
     (p.manualTickets || []).length + (p.svcs || []).length + (p.emds || []).length;
   if (p.ticketed || docs || p.eticket || p.oldTicket)
-    return bad('CHECK FORMAT','التقسيم في النسخة دي مابيشمل حجز مصدر تذاكر أو عليه مستند خدمة (EMD) — المستندات دي بتتقسم مع شركة الطيران. الحجز المتسعّر عادي بيتقسم والـTST بيمشي مع كل جزء.');
-  const selected=splitIndexes(m[1]);
+    return bad('PNR HAS DOCUMENTS - SPLIT NOT ALLOWED',
+      'الحجز عليه تذكرة أو مستند خدمة (EMD)، والتقسيم في المحاكي مابيشمل المستندات: دي بتتقسم مع شركة الطيران. ' +
+      'لو عايز تقسم، اشتغل على حجز لسه مااتصدرش. (نص الرسالة ده مفيش له كود في جدول رسايل الهوست — ملاحظة تدريب.)');
+  let selected=splitIndexes(m[1]);
   if (!selected || selected.some(n=>!p.names[n-1])) return bad('INVALID PASSENGER');
+  /* الرضيع بيمشي مع الشخص الكبير — مابيتقسمش لوحده ومابيفضلش في سجل من غير اللي هو معاه */
+  const infants=p.names.map((n,i)=>({n,i:i+1})).filter(x=>String(x.n.ptc||'').toUpperCase()==='INF').map(x=>x.i);
+  if (infants.length) selected=[...new Set(selected.concat(infants))];
   const rest=p.names.map((_,i)=>i+1).filter(i=>!selected.includes(i));
-  if (!rest.length || !selected.some(n=>p.names[n-1].ptc!=='INF') || !rest.some(n=>p.names[n-1].ptc!=='INF')) return bad('INVALID PASSENGER');
+  if (!rest.length)
+    return bad('SPLIT WOULD LEAVE THE PARENT EMPTY',
+      'التقسيم ده هيسيب السجل الأصلي من غير أي مسافر. الرضيع بيمشي مع الشخص الكبير، فلو الحجز كله شخص كبير ورضيع، ' +
+      'مفيش جزء يفضل في الأصل. (نص الرسالة ده مش من جدول رسايل الهوست — ملاحظة تدريب.)');
+  if (!selected.some(n=>p.names[n-1].ptc!=='INF') || !rest.some(n=>p.names[n-1].ptc!=='INF')) return bad('INVALID PASSENGER');
   const child=splitInto(p,selected),parent=splitInto(p,rest);
   child.locator=null; child.saved=false; child.createdAt=null;child.history=[];
   child.splitLink={at:simNow(),loc:parent.locator};
