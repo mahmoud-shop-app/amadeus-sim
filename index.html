@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 95 -->
+<!-- AMADEUS-SIM BUILD 96 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7099,16 +7099,21 @@ function getQueueCounts(test){
   if (!queues.length) out.push('NO ITEMS');
   return ok(out.join('\n'));
 }
-/* حفظ شغل العنصر المفتوح: نفس مسار ER، وبيرجع سطر توضيح لو حصل حفظ */
-function queueCommit(q){
-  if (!q || !q.items.length || !Sim.pnr) return '';
-  const loc = q.items[0].loc;
-  if (!Sim.pnr.locator || Sim.pnr.locator !== loc) return '';
-  if (!Sim.pnr.changes || !Sim.pnr.changes.length) return '';
-  const r = endTransaction('ET', true);
-  if (r.cls === 'err') return 'CHANGES NOT SAVED';
-  q.items[0].record = cloneQueueData(Sim.saved[loc] || Sim.pnr);
-  return 'ITEM SAVED';
+/* العنصر اللي اتعدّل من غير ER بيتلغي شغله زي التيرمنال بالظبط.
+   بنقولها في سطر تحذير بس — مش بنحفظ بدل التلميذ. */
+function queueUnsaved(q){
+  if (!q || !q.items.length || !Sim.pnr) return null;
+  if (!Sim.pnr.locator || Sim.pnr.locator !== q.items[0].loc) return null;
+  if (!Sim.pnr.changes || !Sim.pnr.changes.length) return null;
+  return 'WARNING - CHANGES NOT SAVED';
+}
+/* سطر تحذير على الشاشة، والشرح العربي في وضع التدريب بس */
+function queueWarn(r, line){
+  if (!r) return r;
+  r.out = line + '\n' + (r.out || '');
+  r.explain = 'التعديلات اللي عملتها على العنصر ده ما اتقفلتش بـ ER، فاتلغت لما انتقلت — زي التيرمنال. ' +
+    'لو عايز تعديلك يتحفظ: ER قبل QN أو QD.' + (r.explain ? ' ' + r.explain : '');
+  return r;
 }
 function queueWork(q){
   if (!q.items.length){
@@ -7170,10 +7175,10 @@ function queueEntry(entry){
     /* QD من غير دورة مفتوحة: بيدخل على الطابور اللي اتعرض بـ QV، مش يقول فاضي وهو فيه عنصر */
     if (!q && entry==='QD' && Sim.queueViewQueue && Sim.queueViewQueue.items.length) q=Sim.queueViewQueue;
     if (!q || !q.items.length) return bad('QUEUE EMPTY', 'Start a training queue with QS first.');
-    /* اللي اتعمل على العنصر بيتحفظ قبل ما ننتقل — مش بيترمي في السكوت */
-    const kept = queueCommit(q);
-    if (entry==='QD') {q.items.push(q.items.shift());const r=queueWork(q);if(kept)r.explain=kept+' '+r.explain;return r;}
-    if (entry==='QN') {q.items.shift();const r=queueWork(q);if(kept)r.explain=kept+' '+r.explain;return r;}
+    /* تعديلات من غير ER بتضيع لما تنتقل — بنحذّر بس ومش بنحفظ */
+    const unsaved = queueUnsaved(q);
+    if (entry==='QD') {q.items.push(q.items.shift());const r=queueWork(q);if(unsaved)queueWarn(r,unsaved);return r;}
+    if (entry==='QN') {q.items.shift();const r=queueWork(q);if(unsaved)queueWarn(r,unsaved);return r;}
     Sim.queueMode=null;
     if (entry==='QIR') {
       Sim.pnr=queuePnr(q.items[0]); Sim.lastLocator=Sim.pnr.locator;
