@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 205 -->
+<!-- AMADEUS-SIM BUILD 206 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -2424,7 +2424,7 @@ const ENTRIES = [
     en:'Display the e-ticket record and its coupons',
     syn:'TWD   |   TWD/L<n>   |   TWD/TKT<ticket>   |   TWD/TAX   |   TWD/O*',
     ex:'TWD/TAX',
-    note:'Coupon status O open, F flown, N no-show, E exchanged, R refunded, V void.',
+    note:'كل كوبون في سطر بحالته: O open · A available · F flown · N no-show · E exchanged · R refunded · V void.',
     status:'v', src:SRC.atcGuide, srcName:'ATC reference guide (Cryptic)' },
 
   { code:'RTSTR', handler:'RTSTR', cat:'pnr',
@@ -8797,12 +8797,32 @@ function tktBlock(tk,recordLocator){
     L.push((i + 1) + '.' + n + '   ' + (tk.ptc || 'ADT') + '        ST');
   });
   const DOW = ['MO','TU','WE','TH','FR','SA','SU'];
-  tk.coupons.forEach(c => {
+  /* حالة الكوبون: بتتقرا من الريكورد نفسه (docStatus) وقت العرض، مش من نسخة قديمة محفوظة
+     في المستند. كل كوبون في سطر: الرقم، الحالة في عمود لوحدها، الشركة، الرحلة، الكلاس،
+     التاريخ، من/إلى، والوقت. تحت الجدول مفتاح الحالات. */
+  const _cpnOwner = (function(){
+    if (typeof P !== 'undefined' && P) return P;
+    if (typeof Sim !== 'undefined' && Sim && Sim.pnr) return Sim.pnr;
+    return null;
+  })();
+  const _cpnStatus = (function(){
+    if (!_cpnOwner || !_cpnOwner.docStatus) return null;
+    if (typeof normalizeTicketNumber !== 'function') return null;
+    return _cpnOwner.docStatus[normalizeTicketNumber(tk.num)] || null;
+  })();
+  const CPN_CODE = { A:'AVAILABLE', O:'OPEN', F:'FLOWN', N:'NO-SHOW', E:'EXCHANGED', R:'REFUNDED', V:'VOID',
+                     C:'CHECKED-IN', P:'PRINTED', I:'IRREGULARITY', S:'SUSPENDED', L:'LOCKED' };
+  tk.coupons.forEach((c, ci) => {
     const dt = (typeof parseDDMMM === 'function') ? parseDDMMM(c.dt) : null;
     const dow = dt ? DOW[(dowNum(dt) - 1 + 7) % 7] : '';
-    L.push(c.n + ' ' + (c.status || 'O') + c.org + ' ' + c.al + ' ' + String(c.flt).padEnd(4) + ' ' + c.cls + ' ' +
-      c.dt + String(c.dep || '').replace(':', '') + ' OK NJR2R1RI  ' + dow);
+    const st = (_cpnStatus && _cpnStatus[ci]) ? _cpnStatus[ci] : (c.status || 'O');
+    const cp = String(c.n).padStart(2);
+    L.push(cp + '  ' + String(st).padEnd(2) + ' ' + c.org + '  ' + c.al + ' ' + String(c.flt).padEnd(4) + ' ' +
+      c.cls + '  ' + c.dt + '  ' + String(c.dep || '').replace(':', '') + '  ' + c.dst + '  OK NJR2R1RI  ' + dow +
+      '  ' + (CPN_CODE[st] || ''));
   });
+  L.push('COUPON STATUS   A AVAILABLE  O OPEN  F FLOWN  N NO-SHOW  E EXCHANGED  R REFUNDED  V VOID');
+  L.push('                C CHECKED-IN  P PRINTED  I IRREGULARITY  S SUSPENDED  L LOCKED');
   L.push((cN.dst || ''));
   L.push('FARE   ' + (tk.fareLetter || 'F') + ' ' + tk.currency + ' ' + tk.base.toFixed(2));
   L.push('EQUIV  ' + tk.currency + ' ' + tk.base.toFixed(2));
@@ -8907,8 +8927,9 @@ function cmdTWD(entry, P){
     selected=exactElectronicTicket(num);
     if (!selected){ const tk=ticketOf(P, num); if (tk) selected={tk,loc:P.locator}; }
     if (!selected) return missing();
-  } else if (!arg){
-    /* أكتر من مستند على الحجز: بلوك لكل مستند بأرقامه هو */
+  } else if (!arg || arg === 'ET' || arg === 'L'){
+    /* TWD لوحده، و TWD/ET (المستند الإلكتروني)، و TWD/L من غير رقم سطر: نفس العرض الكامل.
+       أكتر من مستند على الحجز: بلوك لكل مستند بأرقامه هو */
     /* آخر مستند لكل مسافر بس — المستندات اللي اتبدلت بتتعرض بأرقامها */
     const latestByPax = {};
     (P.tickets || []).forEach(t => { latestByPax[Number(t.pax) || 1] = t; });
@@ -13647,7 +13668,7 @@ function demoBoot(){
    مستقل عن مخزن شغل المتدرب. أول RT على locator مثال بينشئ نسخة شغل،
    والتعديلات كلها على النسخة — الأصل ما بيتغيّرش. */
 const TEMPLATE_STORE_KEY = 'amadeus-sim-templates-v1';
-const TEMPLATE_VERSION = 6;
+const TEMPLATE_VERSION = 7;
 let PNR_TEMPLATE_MAP = {};
 
 function templateDate(n){
