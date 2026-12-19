@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 164 -->
+<!-- AMADEUS-SIM BUILD 165 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -3192,6 +3192,7 @@ class PNR {
     if (!this.tstDeleted.some(d => d.tst && d.tst.number === num))
       this.tstDeleted.push({ tst: this.tst, why: why || '', at: (typeof ddmmm === 'function' ? ddmmm(simNow()) : '') });
     this.tst = null;
+    if (typeof syncRecord === 'function') syncRecord(this);
   }
 
   addSegment(seg){ this.dropTst('segment added'); this.segments.push(seg); }
@@ -5363,6 +5364,14 @@ let Sim = new Session();   // points at the work area being used
    فالتلميذ يقدر يرجع لتمرينه بعد ما يقفل الصفحة أو يعمل refresh.
    ------------------------------------------------------------------ */
 const RECORD_STORE_KEY = 'amadeus-sim-records-v1';
+/* نسخة الريكورد المحفوظة بتتحدّث مع أي تغيير مهم (مستند، TST، سجل محذوفات)
+   عشان IG/RT مايرجعوش حالة أقدم. */
+function syncRecord(P){
+  if (!P || !P.locator || !Sim || !Sim.saved) return;
+  if (!Sim.saved[P.locator]) return;
+  try { Sim.saved[P.locator] = clonePnr(P); } catch (e) { /* تجاهل */ }
+}
+
 function persistRecords(){
   if (typeof localStorage === 'undefined' || !Sim || !Sim.saved) return;
   try {
@@ -6810,6 +6819,7 @@ function pricePnr(entry, withTst){
     L.push(tst.number + ' ' + OFFICE + ' ' + AGENT_SIGN + '/SU ' + ddmmm(simNow()) + ' I 0 LD ' + lastTktDate() + '  OD ' + tst.od);
   }
   Sim.lastFare = fare;
+  if (typeof syncRecord === 'function') syncRecord(Sim.pnr);
   /* التسعير الكامل بيحفظ أنصبة كل سيجمنت — عشان /S يقدر يقراها بعد كده */
   if (!selPos && fare.legShares && fare.legShares.length){
     Sim.pnr.fullShares = fare.legShares.slice();
