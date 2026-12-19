@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 130 -->
+<!-- AMADEUS-SIM BUILD 131 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6889,6 +6889,18 @@ function cmdXE(entry){
       Sim.pnr.tsmDroppedWithSsr = true;
     }
   }
+  /* آخر سيجمنت على حجز مصدَّر: تذكرة من غير رحلة. لازم المستند يتلغي/يترد الأول،
+     أو يمشي التغيير على مسار إعادة الإصدار (ATC). (نص الرسالة من عندنا — مفيش كود مطابق في الكتالوج.) */
+  if (kind === 'seg'){
+    const left = Sim.pnr.segments.filter(sg => !sg.arnk && !targets.some(t => t.ref === sg)).length;
+    /* التذكرة هي اللي بتمنع: EMD على خدمة من غير سيجمنت ليه مسار عرض خاص بيه في TQM */
+    const live = (Sim.pnr.tickets || []).filter(x => !(typeof ticketIsVoided === 'function' && ticketIsVoided(Sim.pnr, x.num))).length;
+    if (!left && live)
+      return bad('PNR HAS DOCUMENTS - CANCEL DOCUMENT FIRST',
+        'حذف آخر سيجمنت بيسيب مستند (تذكرة/EMD) من غير رحلة. ' +
+        'الغي المستند الأول (void في نفس يوم الإصدار أو استرداد)، وبعدها احذف السيجمنت. ' +
+        'لو التغيير في الرحلة نفسها، ده إعادة إصدار (ATC) مش حذف سيجمنت.');
+  }
   targets.slice().sort((a,b) => b.num - a.num).forEach(t => {
     Sim.pnr.logChange('XS', String((t.ref && (t.ref.text || (t.ref.last ? t.ref.last + '/' + t.ref.first : t.ref.org + t.ref.dst))) || ''));
     if (kind === 'seg') Sim.pnr.segments.splice(Sim.pnr.segments.indexOf(t.ref), 1);
@@ -6908,7 +6920,9 @@ function cmdXE(entry){
   const droppedTsm = !!Sim.pnr.tsmDroppedWithSsr;
   Sim.pnr.tsmDroppedWithSsr = false;
   ev('XE', { kind, nums });
-  return ok(Sim.pnr.display(),
+  /* حجز مصدَّر اتشال منه سيجمنت: التذكرة بقت مش مطابقة، والتحذير لازم يبان على الشاشة مش في الشرح بس */
+  const warn = (kind === 'seg' && Sim.pnr.ticketed) ? 'WARNING - TICKET MUST BE REISSUED\n' : '';
+  return ok(warn + Sim.pnr.display(),
     'العنصر اتلغى من الحجز، بس في أماديوس بيتنقل لتاريخ الحجز (History) — يعني ممكن تتعرف مين لغاه وامتى. لو لغيت سيجمنت والسعر كان متسعّر، الـ TST بيتشال ومحتاج FXP من جديد.' +
     (droppedTsm ? ' والـTSM اللي كان متعلق بالخدمة دي اتشال معاها، فمفيش EMD يتصدر على خدمة مش موجودة.' : '') +
     (Sim.pnr.ticketed ? ' والتذكرة الصادرة بقت مش مطابقة لخط السفر، فمحتاجة إعادة إصدار.' : ''));
