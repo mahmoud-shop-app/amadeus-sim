@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 204 -->
+<!-- AMADEUS-SIM BUILD 205 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -1615,12 +1615,31 @@ function getRoute(org, dst){
 }
 
 /* عرض التوفر — يرجّع مصفوفة رحلات مع مقاعد محسوبة */
+/* كود شير: رحلة بتتباع باسم شركة (marketing) وبتتشغّل باسم شركة تانية (operating).
+   al/flt = الشركة المسوّقة، cs/csFlt = الشركة المشغّلة. العلامة * بعد رقم الرحلة. */
+const CODESHARE_PARTNERS = {
+  MS:{mkt:'BA', flt:400},  TK:{mkt:'LH', flt:1300}, AF:{mkt:'DL', flt:8600},
+  BA:{mkt:'AA', flt:6600}, LH:{mkt:'UA', flt:9400}, EK:{mkt:'QF', flt:8400},
+  SV:{mkt:'KL', flt:5600}, QR:{mkt:'IB', flt:7800}, EY:{mkt:'AZ', flt:800},
+  RJ:{mkt:'QR', flt:1300}, A3:{mkt:'LX', flt:9200}, IB:{mkt:'LA', flt:7000}
+};
+function applyCodeshare(rows){
+  (rows || []).forEach((r, i) => {
+    if (i !== 1 || r.cs) return;                 /* الرحلة التانية في كل عرض */
+    const p = CODESHARE_PARTNERS[r.al];
+    if (!p) return;
+    r.cs = r.al; r.csFlt = r.flt;                /* المشغّل */
+    r.al = p.mkt; r.flt = p.flt;                 /* المسوّق */
+    r.own = r.cs;
+  });
+  return rows;
+}
 function availability(org, dst, dt, opts){
   opts = opts || {};
   const list = getRoute(org, dst);
   if (!list) return null;
   const dateStr = ddmmm(dt);
-  let rows = list.map(f => Object.assign({}, f, { seats: seatsFor(f, dateStr) }));
+  let rows = applyCodeshare(list.map(f => Object.assign({}, f, { seats: seatsFor(f, dateStr) })));
   if (opts.airline) rows = rows.filter(r => r.al === opts.airline);
   if (opts.minSeats) rows = rows.filter(r => Object.keys(r.seats).some(k => r.seats[k] >= opts.minSeats));
   return rows;
@@ -2405,7 +2424,7 @@ const ENTRIES = [
     en:'Display the e-ticket record and its coupons',
     syn:'TWD   |   TWD/L<n>   |   TWD/TKT<ticket>   |   TWD/TAX   |   TWD/O*',
     ex:'TWD/TAX',
-    note:'Coupon status O open, E exchanged, R refunded, V void.',
+    note:'Coupon status O open, F flown, N no-show, E exchanged, R refunded, V void.',
     status:'v', src:SRC.atcGuide, srcName:'ATC reference guide (Cryptic)' },
 
   { code:'RTSTR', handler:'RTSTR', cat:'pnr',
@@ -3322,12 +3341,14 @@ class PNR {
     const dow = dt ? dowNum(dt) : 1;
     const term = (seg.term && seg.term.d) ? String(seg.term.d) : ' ';
     const meal = seg.meal || 'M';
-    const head = numCol(num) + '  ' + (seg.al + ' ' + seg.flt).padEnd(6) + ' ' +
+    const head = numCol(num) + '  ' + (seg.al + ' ' + seg.flt + (seg.cs ? '*' : '')).padEnd(seg.cs ? 7 : 6) + ' ' +
       seg.cls + ' ' + dateTxt + ' ' + dow + ' ' + seg.org + seg.dst + ' ' +
       (seg.status + (seg.pax || 1)).padEnd(6) + term + '  ' +
       seg.dep + ' ' + seg.arr + (seg.arrNext ? '+1' : '  ') + '  ' + (seg.eqp || '   ') + ' E 0 ' + meal;
     const tag = seg.status === 'HK' ? '  *1A/E*' : '';
-    return head + tag;
+    /* كود شير: الحاملين الاتنين بيبانوا في العرض نفسه — المسوّق على السيجمنت والمشغّل تحته */
+    const opLine = seg.cs ? ('\n' + ' '.repeat(6) + 'OPERATED BY ' + seg.cs + ' ' + (seg.csFlt || '')) : '';
+    return head + tag + opLine;
   }
 
   /* سطر RP زي ما بيطلع على شاشته: المكتب مرتين، التوقيع، التاريخ/الوقت، واللوكيتر */
@@ -5646,11 +5667,11 @@ function cmdFlightInfo(num){
   L.push('1.' + org + ' ' + dst + ' - AIRCRAFT OWNER ' + (f.own || 'THE OPERATING CARRIER'));
   L.push('2.' + org + ' ' + dst + ' - COCKPIT CREW ' + (f.crew || 'THE OPERATING CARRIER'));
   L.push('3.' + org + ' ' + dst + ' - CABIN CREW ' + (f.crew || 'THE OPERATING CARRIER'));
-  if (f.cs) L.push('4.' + org + ' ' + dst + ' - CODESHARE WITH ' + f.cs + ' (MARKETED BY ' + f.cs.slice(0,2) + ')');
+  if (f.cs) L.push('4.' + org + ' ' + dst + ' - CODESHARE: MARKETED BY ' + f.al + ' ' + f.flt + ', OPERATED BY ' + f.cs + ' ' + (f.csFlt || ''));
   L.push('(*) THE MARK AFTER THE FLIGHT NUMBER MEANS A CODESHARE FLIGHT');
   return ok(L.join('\n'),
     'ده جدول الرحلة: المطار، الوصول، اليوم، الأوقات، الكلاسات المتاحة، نوع الطائرة، ومدة الطيران، وبعده ملاحظات التشغيل (صاحب الطائرة والطاقم). ' +
-    (f.cs ? 'الرحلة دي كودشير مع ' + f.cs + '، وعلامة * بعد رقم الرحلة بتقول كده.' : ''));
+    (f.cs ? 'الرحلة دي كودشير: بتباع باسم ' + f.al + ' ' + f.flt + ' وبتتشغّل بـ ' + f.cs + ' ' + (f.csFlt || '') + '، وعلامة * بعد رقم الرحلة بتقول كده.' : ''));
 }
 
 /* ---------------- SN : schedule display ----------------
@@ -5840,7 +5861,8 @@ function cmdSS(entry){
     /* بيع المجموعة طلب — مش محتاج الكراسي تكون معروضة كلها على السطر */
     const seg = {al:row.al, flt:row.flt, cls, dt:row.dt || Sim.lastDisplay.dt, org:row.org || Sim.lastDisplay.org,
       dst:row.dst || Sim.lastDisplay.dst, status: gm[4] === 'SG' ? 'DK' : 'DW', pax:n,
-      term:row.term, dep:row.dep, arr:row.arr, arrNext:row.arrNext, eqp:row.eqp};
+      term:row.term, dep:row.dep, arr:row.arr, arrNext:row.arrNext, eqp:row.eqp,
+      cs:row.cs, csFlt:row.csFlt};
     Sim.pnr.addSegment(seg);
     row.seats[cls] = Math.max(0, row.seats[cls] - n);
     Sim.pnr.logChange('OS', 'GROUP ' + gm[4] + ' ' + n + cls + ' ' + ddmmm(seg.dt) + ' ' + seg.org + seg.dst);
@@ -5865,7 +5887,7 @@ function cmdSS(entry){
     Sim.pnr.addSegment({
       al: f.al, flt: f.flt, cls: m[3], dt, org: m[5], dst: m[6],
       status: m[7] ? 'DW' : 'DK', pax: n, term: f.term, dep: f.dep, arr: f.arr,
-      arrNext: f.arrNext, eqp: f.eqp
+      arrNext: f.arrNext, eqp: f.eqp, cs: f.cs, csFlt: f.csFlt
     });
     ev('SS', { mode:'long', al:f.al, flt:f.flt, cls:m[3], org:m[5], dst:m[6], pax:n });
     Sim.pnr.reissueWarn = reissueWarning(Sim.pnr);
@@ -5899,11 +5921,13 @@ function cmdSS(entry){
     const seg = {al:row.al, flt:row.flt, cls, dt:row.dt || Sim.lastDisplay.dt, org:row.org || Sim.lastDisplay.org,
       dst:row.dst || Sim.lastDisplay.dst,
       status: m[4] === '/HL' ? 'HL' : (m[4] === '/UN' ? 'UN' : (m[4] ? 'DW' : 'DK')), pax, term:row.term, dep:row.dep,
-      arr:row.arr, arrNext:row.arrNext, eqp:row.eqp};
+      arr:row.arr, arrNext:row.arrNext, eqp:row.eqp, cs:row.cs, csFlt:row.csFlt};
     const dupBefore = Sim.pnr.segments.filter(x => x.al === seg.al && String(x.flt) === String(seg.flt) &&
       x.org === seg.org && x.dst === seg.dst && String(ddmmm(x.dt)) === String(ddmmm(seg.dt))).length;
     if (dupBefore) return bad('FLIGHT ALREADY IN ITINERARY', 'الرحلة دي موجودة بالفعل في نفس اليوم على نفس المسار. الحجز ما اتغيرش.');
     Sim.pnr.addSegment(seg);
+    if (seg.cs) Sim.pnr.ssrs.push({ text: 'SSR OTHS ' + seg.al + ' HK' + pax + ' ' + seg.org + seg.dst + ' ' +
+      seg.flt + ' ' + ddmmm(seg.dt) + ' OPERATED BY ' + seg.cs + (seg.csFlt || '') });
     Sim.pnr.logChange('OS', (seg.al + ' ' + seg.flt + ' ' + cls + ' ' + ddmmm(seg.dt) + ' ' + seg.org + seg.dst).trim());
     if (!m[4]) row.seats[cls] = Math.max(0, row.seats[cls] - pax);
     ev('SS', {mode:'short', al:seg.al, flt:seg.flt, cls, org:seg.org, dst:seg.dst, pax});
@@ -13623,12 +13647,17 @@ function demoBoot(){
    مستقل عن مخزن شغل المتدرب. أول RT على locator مثال بينشئ نسخة شغل،
    والتعديلات كلها على النسخة — الأصل ما بيتغيّرش. */
 const TEMPLATE_STORE_KEY = 'amadeus-sim-templates-v1';
-const TEMPLATE_VERSION = 3;
+const TEMPLATE_VERSION = 6;
 let PNR_TEMPLATE_MAP = {};
 
 function templateDate(n){
   const b = (typeof simNow === 'function') ? simNow() : new Date();
   return ddmmm(new Date(b.getTime() + n * 864e5)).toUpperCase();
+}
+function templateDateY(n){
+  const b = (typeof simNow === 'function') ? simNow() : new Date();
+  const d = new Date(b.getTime() + n * 864e5);
+  return ddmmm(d).toUpperCase() + String(d.getFullYear()).slice(2);
 }
 const TPL_AP = 'AP CAI 02 2345 6789 - NILE GATE TRAVEL - A';
 
@@ -13639,9 +13668,9 @@ const PNR_TEMPLATES = [
     seq:['AN'+templateDate(10)+'CAILHR','SS1Y1','AN'+templateDate(17)+'LHRCAI','SS1Y1','NM1FATHY/NOUR MS',TPL_AP,'APM +201000000012','TKOK','RF PAX','FXP','ER','TTP','ER'] },
   { locator:'N5X2JC', name:'Test 3', typeAr:'ترانزيت — محطة واحدة',
     seq:['AN'+templateDate(12)+'CAIIST','SS1Y1','AN'+templateDate(12)+'ISTLHR','SS1Y1','NM1HASSAN/YARA MS',TPL_AP,'APM +201000000013','TKOK','RF PAX','FXP','ER','TTP','ER'] },
-  { locator:'Q8L4KD', name:'Test 4', typeAr:'كود شير',
-    seq:['AN'+templateDate(9)+'CAILHR','SS1Y3','NM1MANSOUR/KHALED MR',TPL_AP,'APM +201000000014','TKOK','RF PAX','FXP','ER','TTP','ER'],
-    post:P => { const s=P.segments[0]; if (s) s.cs='MS'; P.ssrs.push({text:'OSI YY CS BA400 OPERATED BY MS777/S2'}); } },
+  { locator:'Q8L4KD', name:'Test 4', typeAr:'كود شير — BA مسوّق وMS مشغّل',
+    seq:['AN'+templateDate(9)+'CAILHR','SS1Y2','NM1MANSOUR/KHALED MR',TPL_AP,'APM +201000000014','TKOK','RF PAX','FXP','ER','TTP','ER'],
+    post:P => { const s=P.segments[0]; if (s) P.ssrs.push({text:'OSI YY CS ' + s.al + s.flt + ' OPERATED BY ' + s.cs + (s.csFlt||'')}); } },
   { locator:'B2W7ME', name:'Test 5', typeAr:'دولي',
     seq:['AN'+templateDate(15)+'CAICDG','SS1Y1','NM1SALEM/DINA MS',TPL_AP,'APE DINA.SALEM//EXAMPLE.COM','APM +201000000015','TKOK','RF PAX','FXP','ER','TTP','ER'] },
   { locator:'H6P3NF', name:'Test 6', typeAr:'داخلي',
@@ -13671,9 +13700,53 @@ const PNR_TEMPLATES = [
          () => 'TRF' + ((Sim.pnr.tickets[0]||{}).num || ''), 'TRFP', 'ER'] },
   { locator:'Y9G2VK', name:'Test 10', typeAr:'voided',
     seq:['AN'+templateDate(21)+'CAILHR','SS1Y1','NM1SHEHATA/AMR MR',TPL_AP,'APM +201000000020','TKOK','RF PAX','FXP','ER','TTP','ER',
-         () => 'TRDC' + ((Sim.pnr.tickets[0]||{}).num || ''), 'ER'] }
+         () => 'TRDC' + ((Sim.pnr.tickets[0]||{}).num || ''), 'ER'] },
+  { locator:'C5H7WL', name:'Test 11', typeAr:'no-show — التذكرة ما استخدمتش',
+    seq:['AN'+templateDate(13)+'CAILHR','SS1Y1','NM1KAMEL/HOSSAM MR',TPL_AP,'APM +201000000021','TKOK','RF PAX','FXP','ER','TTP','ER'],
+    post:P => {
+      const b=(typeof simNow==='function')?simNow():new Date();
+      const segs=P.segments.filter(s=>!s.arnk); if (segs[0]) segs[0].dt=new Date(b.getTime()-6*864e5);
+      (P.tickets||[]).forEach(t => { const n=(t.segs||[]).length||segs.length; const list=Array(n).fill('N'); setDocCoupons(P, t.num, list);
+        if (P.eticket && P.eticket.coupons) P.eticket.coupons.forEach((c,i) => { if (list[i]) c.status = list[i]; }); });
+    } },
+  { locator:'P2J4XM', name:'Test 12', typeAr:'رضيع + بالغ',
+    seq:['AN'+templateDate(11)+'CAILHR','SS1Y1','NM1ELSHERBINY/HANY MR(INF/ELSHERBINY/OMAR/'+templateDateY(-330)+')',TPL_AP,'APM +201000000022','TKOK','RF PAX','FXP','ER','TTP','ER'] },
+  { locator:'D8K6YN', name:'Test 13', typeAr:'طفل + بالغ',
+    seq:['AN'+templateDate(16)+'CAILHR','SS1Y1','NM1ADEL/KARIM MR','NM1ADEL/NADIA MS(CHD/14MAY18)',TPL_AP,'APM +201000000023','TKOK','RF PAX','FXP','ER','TTP','ER'] },
+  { locator:'V4L9ZP', name:'Test 14', typeAr:'عائلة — 2 بالغ + 2 طفل + رضيع',
+    seq:['AN'+templateDate(22)+'CAILHR','SS1Y1','NM1HASSAN/AHMED MR(INF/HASSAN/MARIAM/'+templateDateY(-300)+')',
+         'NM1HASSAN/MONA MRS','NM1HASSAN/YOUSSEF MR(CHD/10JUN15)','NM1HASSAN/SALMA MS(CHD/22SEP17)',
+         TPL_AP,'APM +201000000024','TKOK','RF PAX','FXP','ER','TTP','ER'] },
+  { locator:'W6M3BQ', name:'Test 15', typeAr:'مجموعة — 9 أفراد (من غير تذاكر)',
+    seq:['NG9CAIROTOUR','AN'+templateDate(26)+'CAILHR','SS9Y1/SG',
+         'NM1FAHMY/AMR MR','NM1FAHMY/SARA MS','NM1SALEM/HESHAM MR','NM1SALEM/NOHA MS','NM1ZAKI/TAMER MR',
+         'NM1ZAKI/MAI MS','NM1RASHAD/OSAMA MR','NM1RASHAD/HANAN MS','NM1BISHOY/MINA MR',
+         TPL_AP,'APM +201000000025','TKOK','RF PAX','FXP','ER'] },
+  { locator:'F9N7CR', name:'Test 16', typeAr:'waitlist — قائمة انتظار',
+    seq:['AN'+templateDate(8)+'CAILHR','SS1Y1/PE','NM1SOROUR/BASEM MR',TPL_AP,'APM +201000000026','TKTL'+templateDate(4),'RF PAX','ER'] },
+  { locator:'J3P2DS', name:'Test 17', typeAr:'schedule change — الرحلة اتغيّر ميعادها',
+    seq:['AN'+templateDate(18)+'CAILHR','SS1Y1','AN'+templateDate(25)+'LHRCAI','SS1Y1','NM1TAWFIK/IMAN MS',TPL_AP,'APM +201000000027','TKOK','RF PAX','FXP','ER','TTP','ER'],
+    post:P => {
+      const segs=P.segments.filter(s=>!s.arnk);
+      const back=segs[1];
+      if (back){
+        const oldDep=back.dep, oldArr=back.arr;
+        back.dep='1610'; back.arr='2225'; back.arrNext=false;
+        P.remarks = P.remarks || [];
+        P.remarks.push({ text:'SCHEDULE CHANGE ' + back.al + back.flt + ' ' + back.org + back.dst + ' ' + ddmmm(back.dt) +
+          ' ' + oldDep + '/' + oldArr + ' NOW ' + back.dep + '/' + back.arr });
+        if (typeof P.logChange==='function') P.logChange('SC','TIME CHANGED ' + back.al + back.flt);
+      }
+    } },
+  { locator:'L7Q8ET', name:'Test 18', typeAr:'on hold — محجوز من غير تذاكر',
+    seq:['AN'+templateDate(19)+'CAILHR','SS1Y1','NM1SHARAF/DALIA MS',TPL_AP,'APE DALIA.SHARAF//EXAMPLE.COM','APM +201000000028','TKTL'+templateDate(6)+'/1200','RF PAX','ER'] },
+  { locator:'X2R4FU', name:'Test 19', typeAr:'multi-city / open jaw',
+    seq:['AN'+templateDate(12)+'CAILHR','SS1Y1','AN'+templateDate(15)+'LHRCDG','SS1Y1','SICDGCAI',
+         'NM1GALAL/MOSTAFA MR',TPL_AP,'APM +201000000029','TKOK','RF PAX','FXP','ER','TTP','ER'] },
+  { locator:'S8T6GV', name:'Test 20', typeAr:'تذكرة + EMD — خدمة إضافية',
+    seq:['AN'+templateDate(17)+'CAILHR','SS1Y1','NM1NOUR/HAZEM MR',TPL_AP,'APM +201000000030','TKOK','RF PAX','FXP','ER','TTP',
+         'FXK','FWK1','TTM','ER'] }
 ];
-
 /* بيبني الأمثلة مرة واحدة في جلسة مؤقتة — مش بيلمس شغل المتدرب ولا بيحفظ حاجة */
 function buildPnrTemplates(){
   const out = {};
