@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 198 -->
+<!-- AMADEUS-SIM BUILD 200 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6547,14 +6547,44 @@ const TKT_PREFIX = { MS:'077', EK:'176', BA:'125', QR:'157', SV:'065', LH:'220',
 
 function paxName(p){ return (p.names[0].last + '/' + p.names[0].first + ' ' + (p.names[0].title || '')).trim(); }
 
-/* نسبة سعر كل نوع مسافر — قيم تدريبية: البالغ كامل، الطفل ٧٥٪، الرضيع ٣٣٪.
-   الأجرة نفسها بتيجي من fareFor() لنفس الـ fare basis، والنسبة بس هي اللي بتتغير. */
-const PTC_MUL = { ADT:1, CHD:0.75, INF:0.33 };
+/* جدول أجرة أنواع المسافرين — قيم تدريبية، مفيش صفحة أماديوس عندنا بتحدد أرقامها.
+   البالغ: الأجرة كاملة والضرايب كاملة.
+   الطفل: ٧٥٪ من الأجرة، وضرايبه زي البالغ.
+   الرضيع: تذكرة رمزية — ١٠٪ من الأجرة و١٠٪ من كل ضريبة، عشان تذكرة الرضيع تبقى أرخص
+   بكتير من تذكرة البالغ زي التذاكر الحقيقية. ده اختيار المحاكي ومكتوب كده على الشاشة.
+   الأجرة نفسها بتيجي من fareFor() لنفس الـ fare basis، والجدول ده بيحدد نصيب نوع المسافر منها. */
+const PTC_FARE_RULES = {
+  ADT: { fare: 1,    tax: 1,    label: 'ADULT'  },
+  CHD: { fare: 0.75, tax: 1,    label: 'CHILD'  },
+  INF: { fare: 0.10, tax: 0.10, label: 'INFANT' }
+};
+/* معامل الأجرة لكل نوع — بيتقرا من الجدول فوق عشان مايبقاش فيه رقمين لبعض */
+const PTC_MUL = {
+  ADT: PTC_FARE_RULES.ADT.fare, CHD: PTC_FARE_RULES.CHD.fare, INF: PTC_FARE_RULES.INF.fare
+};
 function paxPtc(n){ const p = String((n && n.ptc) || 'ADT').toUpperCase(); return PTC_MUL[p] ? p : 'ADT'; }
-function paxFareAmount(fare, n){
-  const mul = PTC_MUL[paxPtc(n)] || 1;
-  return Math.round((fare.base * mul + fare.taxTotal) * 100) / 100;
+function ptcRule(ptc){ return PTC_FARE_RULES[String(ptc || 'ADT').toUpperCase()] || PTC_FARE_RULES.ADT; }
+/* الأجرة اللي اتسعّرت لنوع مسافر واحد (ريكورد كله نوع واحد) بقت بنصيب النوع ده خلاص،
+   فمابنضربهاش في الجدول تاني — وإلا الضريبة تتخصم مرتين. */
+function ptcScaledOn(fare, ptc){
+  return !!(fare && fare.ptcScaled &&
+    String(fare.ptcScaled).toUpperCase() === String(ptc || 'ADT').toUpperCase());
 }
+/* نصيب المسافر من الأجرة والضرايب: الأجرة والضرايب بنسبة نوعه، ومجموع الضرايب بالقرش */
+function paxFareParts(fare, n){
+  const ptc = paxPtc(n);
+  const rule = ptcRule(ptc);
+  const scaled = ptcScaledOn(fare, ptc);
+  const fMul = scaled ? 1 : rule.fare;
+  const tMul = scaled ? 1 : rule.tax;
+  const base = Math.round(Number(fare.base || 0) * fMul * 100) / 100;
+  const taxes = (fare.taxes || []).map(t => Object.assign({}, t, {
+    amount: Math.round(Number(t.amount || 0) * tMul * 100) / 100
+  }));
+  const taxTotal = Math.round(taxes.reduce((a, t) => a + t.amount, 0) * 100) / 100;
+  return { base, taxes, taxTotal, total: Math.round((base + taxTotal) * 100) / 100 };
+}
+function paxFareAmount(fare, n){ return paxFareParts(fare, n).total; }
 
 function lastTktDate(){
   if (Sim.pnr.ticketing && Sim.pnr.ticketing.type === 'TL'){
@@ -6811,8 +6841,8 @@ function pricePnr(entry, withTst){
   const pax = paxWant != null ? 1 : Math.max(1, names.length);
   const total = Math.round(amounts.reduce((a, v) => a + v, 0) * 100) / 100;
   const cur = fare.currency;
-  /* الـTST بيعرض أجرة نوع المسافر المسعّر: الطفل والرضيع على نسبة من نفس الـfare basis،
-     والضرايب زي ما هي. لو الحجز فيه أكتر من نوع، سطر كل مسافر فوق بيقول مبلغه. */
+  /* الـTST بيعرض أجرة نوع المسافر المسعّر: الطفل والرضيع على نسبة من نفس الـfare basis
+     (والرضيع على نسبة من الضرايب كمان). لو الحجز فيه أكتر من نوع، سطر كل مسافر فوق بيقول مبلغه. */
   const ptcSeen = [];
   idxList.forEach(i => { const p = paxPtc(names[i]); if (ptcSeen.indexOf(p) < 0) ptcSeen.push(p); });
   /* مع /P الأجرة بتتحفظ كاملة والتصعيد لنوع المسافر بيحصل وقت الإصدار */
@@ -6821,9 +6851,19 @@ function pricePnr(entry, withTst){
   /* السعر اللي بيتحاسب عليه: اتجاه واحد لو المسار سيجمنت واحد، ذهاب وعودة لو زوج */
   const chargeBase = itf.fare.base;
   const chargeRounded = Math.round(chargeBase * ptcMul * 100) / 100;
+  /* ضرايب الـTST بنسبة نوع المسافر المسعّر كمان: TST لريكورد فيه رضيع بس لازم سطر
+     FARE + الضرايب يساوي TOTAL. البالغ والطفل نسبتهم ١ فمفيش أي تغيير في أرقامهم. */
+  const tstRule = ptcRule(ptcOne);
+  const tstTaxes = (fare.taxes || []).map(t => Object.assign({}, t, {
+    amount: Math.round(Number(t.amount || 0) * tstRule.tax * 100) / 100
+  }));
+  const tstTaxTotal = Math.round(tstTaxes.reduce((a, t) => a + t.amount, 0) * 100) / 100;
   const tstFare = Object.assign({}, fare, {
     base: chargeRounded,
-    total: Math.round((chargeRounded + fare.taxTotal) * 100) / 100
+    taxes: tstTaxes,
+    taxTotal: tstTaxTotal,
+    ptcScaled: ptcOne,
+    total: Math.round((chargeRounded + tstTaxTotal) * 100) / 100
   });
 
   const L = [];
@@ -6852,8 +6892,10 @@ function pricePnr(entry, withTst){
   const consText = unbreakConstruction(itf.construction).replace(/NUCNUC/g, 'NUC');
   if ((consHead + consText).length <= 80) L.push(consHead + consText);
   else { L.push(consHead); L.push(unbreakConstruction(wrapTst(itf.construction, '      '))); }
-  const taxLine = fare.taxes.map(t => cur + ' ' + t.amount.toFixed(2).padStart(8) + '-' + t.code).join('   ');
-  const taxHead = cur + ' ' + fare.taxTotal.toFixed(2).padStart(9) + '   XT ';
+  /* ضرايب العرض من الـTST نفسه (نصيب نوع المسافر المسعّر)، مش من أجرة السوق،
+     عشان FARE + الضرايب يساوي الإجمالي على الـTST — البالغ والطفل نفس الأرقام زي الأول */
+  const taxLine = tstFare.taxes.map(t => cur + ' ' + t.amount.toFixed(2).padStart(8) + '-' + t.code).join('   ');
+  const taxHead = cur + ' ' + tstFare.taxTotal.toFixed(2).padStart(9) + '   XT ';
   if ((taxHead + taxLine).length <= 80) L.push(taxHead + taxLine);
   else { L.push(taxHead.trimEnd()); L.push(wrapTst(taxLine, '             ')); }
   /* نوع مسافر واحد = سطر واحد زي الأول. أنواع مختلفة = سطر لكل نوع وبعده الإجمالي */
@@ -6923,11 +6965,16 @@ function pricePnr(entry, withTst){
     Sim.pnr.fullTaxTotal = Number(fare.taxTotal || 0);
   }
   ev(withTst ? 'FXP' : 'FXX', { total, currency: cur, basis: fare.basis, pax });
+  /* الرضيع على الريكورد: الأرقام دي اختيار المحاكي، فبنقولها على الشاشة صريحة */
+  const infNote = idxList.some(i => paxPtc(names[i]) === 'INF')
+    ? ' الرضيع بيتسعّر كتذكرة رمزية: ١٠٪ من أجرة البالغ و١٠٪ من كل ضريبة — ده اختيار المحاكي، ' +
+      'مفيش صفحة أماديوس عندنا بتحدد أجرة الرضيع وضرايبه. سطر كل راكب فوق بيقول نصيبه هو.'
+    : '';
   return ok(L.join('\n'),
-    withTst
+    (withTst
       ? 'التسعير عمل TST — ده السعر المحفوظ على الحجز اللي هيتبني عليه التذكرة. السعر ' + cur + ' ' + total.toFixed(2) + ' لـ ' + pax + ' مسافر. خط LAST TKT DTE هو آخر ميعاد للإصدار. لو عايز تشوف قواعد التذكرة اكتب FQN.' +
         (selPos ? ' التسعير على السيجمنتات ' + selPos.join(',') + ' بس (/S)، فالـTST بيغطيها هي — الباقي لسه محتاج تسعير وتذكرة.' : '')
-      : 'FXX بيسعّر من غير ما يحفظ TST — للعرض بس. لو العميل وافق، اكتب FXP عشان يتعمل TST ويبقى جاهز للإصدار.');
+      : 'FXX بيسعّر من غير ما يحفظ TST — للعرض بس. لو العميل وافق، اكتب FXP عشان يتعمل TST ويبقى جاهز للإصدار.') + infNote);
 }
 
 /* ---------------- FQC : currency conversion ---------------- */
@@ -7425,12 +7472,14 @@ function cmdTTP(entry){
     P.ticketNumbers.push(tkt);
     /* سطور المستند بتتحفظ وقت الإصدار: الأجرة والضرايب وعدد الكوبونات.
        الاسترداد وTQT بيقروا من هنا — مش من الـTST اللي ممكن يتغيّر بعد كده. */
+    /* ضرايب المستند بنسبة نوع صاحبه — مش ضرايب البالغ. الرضيع ضرايبه ١٠٪ زي أجرته */
+    const paxParts = paxFareParts(own.fare, n);
     P.tickets.push({ pax: paxNum, num: tkt, amount, ptc, segs: chosen.slice(),
       family: (own.fare && own.fare.family) || null,
       segKey: (typeof segKeyOf === 'function') ? segKeyOf(P.segments) : null,
       /* الأجرة = المبلغ اللي على الورقة ناقص ضرايبها — تفضل مطابقة للمبلغ المطبوع على أي مسار */
-      base: Math.round((Number(amount) - Number(own.fare.taxTotal || 0)) * 100) / 100,
-      taxTotal: Math.round(Number(own.fare.taxTotal) * 100) / 100,
+      base: Math.round((Number(amount) - Number(paxParts.taxTotal || 0)) * 100) / 100,
+      taxTotal: Math.round(Number(paxParts.taxTotal || 0) * 100) / 100,
       coupons: chosen.length });
     P.issuedPax[paxNum] = tkt;
     const tkLine = tjqSeq() + ' ' + String(tkt).slice(0, 3) + ' ' + String(tkt).slice(4) + ' ' +
@@ -7484,6 +7533,8 @@ function cmdTTP(entry){
   const note = onlyInfant
     ? 'TRAINING NOTE - an infant cannot travel without an adult; this record would not be accepted in a real booking.\n'
     : '';
+  /* تذكرة الرضيع بالسعر الرمزي — نقولها على الشاشة إنها اختيار المحاكي */
+  const infIssued = targets.some(i => paxPtc(names[i - 1]) === 'INF');
   if (note) return good(note + P.display(),
     'ملاحظة تدريب: الرضيع ما بيسافرش لوحده — لازم يكون معاه شخص بالغ على نفس الحجز. ده مش رفض من أماديوس، ده تنبيه إن الحجز بالشكل ده مش مقبول في الواقع.');
   return good(P.display(),
@@ -7491,7 +7542,8 @@ function cmdTTP(entry){
     (deadNums.length ? ' المستند الملغي (' + deadNums.join(', ') + ') اتشال من السجل واتصدر مكانه رقم جديد.' : '') +
     ' لاحظ خط FA — ده رقم التذكرة الإلكترونية، و FB بيقول إنها اتصدرت بأمر TTP. ' +
     'من اللحظة دي الاسم مينفعش يتغير، و FA مينفعش يتلغي.' +
-    (still.length ? ' باقي على الحجز من غير تذكرة: ' + still.map(i => 'P' + i).join(', ') + ' — تصدرهم بـ TTP/P' + still.join(',') + '.' : ''));
+    (still.length ? ' باقي على الحجز من غير تذكرة: ' + still.map(i => 'P' + i).join(', ') + ' — تصدرهم بـ TTP/P' + still.join(',') + '.' : '') +
+    (infIssued ? ' تذكرة الرضيع بسعرها الرمزي (١٠٪ من الأجرة و١٠٪ من الضرايب) — ده اختيار المحاكي، مفيش مصدر أماديوس عندنا بيحدد أرقام الرضيع.' : ''));
 }
 
 /* ---------------- XE : إلغاء عناصر ---------------- */
@@ -8489,6 +8541,9 @@ function ticketOf(P, onlyNum){
     ? P.numbered().filter(e => e.kind === 'seg' && rec.segs.indexOf(e.num) >= 0).map(e => e.ref)
     : P.segments.filter(sg => !sg.arnk);
   const perPax = rec && rec.amount != null ? rec.amount : t.total;
+  /* ضريبة المستند نفسه: المخزنة وقت الإصدار، وإلا نصيب نوع صاحبه من الـTST */
+  const docTaxTotal = (rec && rec.taxTotal != null) ? rec.taxTotal
+    : paxFareParts(f, { ptc: (rec ? rec.ptc : 'ADT') }).taxTotal;
   P.eticket = {
     num: num, airline: num.slice(0, 3),
     /* حالة كل كوبون بتتقرا من المستند نفسه (رقم التذكرة)، مش من الحجز ولا من مستند مسافر تاني */
@@ -8496,7 +8551,7 @@ function ticketOf(P, onlyNum){
        أي استرداد أو إعادة إصدار بعده بياخد النصيب ده، مش قسمة متساوية. */
     coupons: (function(){
       const shs = (f.legShares && f.legShares.length === segRefs.length) ? f.legShares : null;
-      const taxShs = shs ? splitMoney(f.taxTotal, shs) : null;
+      const taxShs = shs ? splitMoney(docTaxTotal, shs) : null;
       return segRefs.map((s, i) => {
         const dt = s.dt instanceof Date ? s.dt : (parseDDMMM(s.dt) || simNow());
         const own = (P.docStatus && P.docStatus[normalizeTicketNumber(num)]) || null;
@@ -8507,11 +8562,12 @@ function ticketOf(P, onlyNum){
                  taxAmt: taxShs ? taxShs[i] : null };
       });
     })(),
-    /* أجرة المستند بنسبة نوع صاحبه: الطفل والرضيع على نسبة من نفس الـfare basis */
+    /* أجرة المستند بنسبة نوع صاحبه: الطفل والرضيع على نسبة من نفس الـfare basis،
+       وضرايب المستند من paxFareParts بنفس النسبة */
     /* المستند هو المرجع: أجرة التذكرة وضرايبها المخزنة وقت الإصدار، وإلا الـTST الحالي */
     base: (rec && rec.base != null) ? rec.base : Math.round(f.base * (PTC_MUL[rec ? rec.ptc : 'ADT'] || 1) * 100) / 100,
-    taxes: f.taxes.map(x => ({ code: x.code, amount: x.amount, letter: 'X' })),
-    taxTotal: (rec && rec.taxTotal != null) ? rec.taxTotal : f.taxTotal,
+    taxes: docTaxLines(f, docTaxTotal),
+    taxTotal: docTaxTotal,
     total: perPax, currency: t.currency, basis: f.basis,
     issued: dmy(), office: OFFICE, fop: 'CASH', refundable: !!f.refundable,
     family: f.family, reissues: 0, adc: null,
@@ -8530,6 +8586,15 @@ function ticketOf(P, onlyNum){
   const built = P.eticket;
   if (onlyNum){ P.eticket = built; return Object.assign({}, built); }
   return built;
+}
+
+/* سطور الضرايب على المستند: كل كود بنصيبه من ضريبة المستند نفسها (بأكبر باقي)،
+   فمجموع السطور يساوي TOTALTAX بالقرش مهما كان نوع صاحب المستند (الرضيع ضريبته ١٠٪). */
+function docTaxLines(fare, taxTotal){
+  const ref = (fare && fare.taxes) ? fare.taxes : [];
+  if (!ref.length) return [];
+  const parts = splitMoney(Number(taxTotal || 0), ref.map(t => Number(t.amount || 0)));
+  return ref.map((t, i) => ({ code: t.code, amount: parts[i], letter: 'X' }));
 }
 
 function couponLine(c){
@@ -9050,7 +9115,10 @@ function issueExchange(P, ending){
   /* نصيب الراكب ده من الـTST: من amounts لما الريكورد فيه أكتر من راكب، وإلا إجمالي الـTST */
   const paxIdxT = (ownerRec0 && ownerRec0.pax ? ownerRec0.pax - 1 : 0);
   const multiNames = (P.names || []).length > 1;
-  const tstPaxTax = Math.round(Number((t && t.fare && t.fare.taxTotal) || 0) * 100) / 100;
+  /* ضريبة الراكب من الـTST بنسبة نوعه — مستند رضيع مش بيتحاسب بضريبة البالغ */
+  const tstOwnerName = (P.names || [])[paxIdxT] || { ptc: (ownerRec0 && ownerRec0.ptc) || 'ADT' };
+  const tstPaxTax = (t && t.fare)
+    ? Math.round(Number(paxFareParts(t.fare, tstOwnerName).taxTotal || 0) * 100) / 100 : 0;
   const tstPaxTotal = (multiNames && t && t.amounts && t.amounts.length >= 1)
     ? Math.round(Number(t.amounts[Math.min(paxIdxT, t.amounts.length - 1)] || 0) * 100) / 100
     : Math.round(Number((t && t.total) || 0) * 100) / 100;
@@ -9312,9 +9380,10 @@ function atcNumbers(P, target){
   /* التسعير بيرجّع أجرة المسافر البالغ. لو المستند اللي بيتبدّل لطفل، فرق الأجرة
      لازم يتحسب بنفس نصيب المسافر — وإلا يطلع فرق وهمي مش موجود. */
   const paxName = (tk.pax != null && P.names && P.names[tk.pax - 1]) ? P.names[tk.pax - 1] : null;
-  const mul = paxName ? (PTC_MUL[paxPtc(paxName)] || 1) : 1;
   const r2x = v => Math.round(Number(v) * 100) / 100;
-  const newBase = r2x(fare.base * mul), newTax = fare.taxTotal, newTotal = r2x(newBase + newTax);
+  /* المستند الجديد بنصيب نوع صاحبه: الرضيع أجرته ١٠٪ وضرايبه ١٠٪ — مش أرقام البالغ */
+  const paxPartsX = paxFareParts(fare, paxName || { ptc: 'ADT' });
+  const newBase = r2x(paxPartsX.base), newTax = paxPartsX.taxTotal, newTotal = r2x(newBase + newTax);
   const famTk = tk.family || (fare && fare.family) || null;
   const penalty = penaltyAmount(famTk, 'CHG', tk.currency, !ticketIntl(P, tk));
   const r2 = v => Math.round(Number(v) * 100) / 100;
@@ -9732,6 +9801,14 @@ function refundRecord(P, tk, opts){
     rec.taxRefund = sumOf(taxShares);
     rec.penalty = 0;
   }
+  /* غرامة الإلغاء أكبر من قيمة المستند كله (تذكرة الرضيع الرمزية مثلًا): الاسترداد مايطلعش بالسالب.
+     الغرامة بتتقص عند قيمة المستند، والاسترداد بيبقى صفر — التذكرة بتتبلع في الغرامة.
+     (اختيار المحاكي: مفيش مصدر أماديوس عندنا للحالة دي، وقبل كده كان بيطلع استرداد بالسالب.) */
+  const docValue = Math.round(((rec.farePaid - rec.fareUsed) + rec.taxRefund) * 100) / 100;
+  if (rec.penalty > docValue){
+    rec.penalty = Math.max(0, docValue);
+    rec.feeCapped = true;
+  }
   return rec;
 }
 
@@ -9793,6 +9870,7 @@ function refundBlock(rec){
   L.push('S   ITINERARY              ' + (rec.intl ? 'INTERNATIONAL' : 'DOMESTIC'));
   L.push('AA  AIRLINE AUTHORITY       ' + auth);
   if (rec.atc) L.push('ATC REFUND - ANY HAND EDIT MARKED * AFFECTS THE ATC GUARANTEE');
+  if (rec.feeCapped) L.push('TRAINING NOTE - the cancellation fee is larger than the ticket value, so the fee is limited to the ticket value and nothing is refundable. (Simulator choice: no Amadeus source covers this case.)');
   return L.join('\n');
 }
 
