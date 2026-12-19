@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 163 -->
+<!-- AMADEUS-SIM BUILD 164 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -6668,11 +6668,14 @@ function pricePnr(entry, withTst){
      /S = Segment select، وFXP/S4 لسيجمنت واحد، FXP/S4,5 لأكتر من واحد، FXP/S4-6 لمدى. */
   const airAll = Sim.pnr.segments.filter(sg => !sg.arnk);
   const airLive = airAll;   /* TODO: استبعاد سيجمنت الكوبون المسترد محتاج بناء أجرة صح — شغل منفصل */
-  const selM = /\/(?:S(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*))(?![A-Z0-9])/.exec(String(entry || ''));
+  /* /S بتقبل مدى (S1-2) وقائمة (S2,S3) والصيغة الملزوقة (S1S2) */
+  const selM = /\/S([0-9,\-S ]+)/i.exec(String(entry || ''));
   let selPos = null;
   if (selM){
     selPos = [];
-    for (const part of selM[1].split(',')){
+    /* نقسّم على الفاصلة والمسافة، وأي أرقام ملزوقة (S1S2) بتتقري كأرقام منفصلة */
+    const tokens = (String(selM[1]).match(/\d+(?:-\d+)?/g) || []);
+    for (const part of tokens){
       const rng = /^(\d+)-(\d+)$/.exec(part);
       if (rng){ for (let i = +rng[1]; i <= +rng[2]; i++) selPos.push(i); }
       else selPos.push(+part);
@@ -7070,6 +7073,16 @@ function tthDeletedBlock(list){
 /* ---------------- TQT : عرض TST ---------------- */
 function cmdTQT(entry){
   if (!Sim.pnr) return noPnr();
+  /* TQT/T<n>: لو الرقم مش موجود على الريكورد بنرفض — مش بنعرض أي TST تاني بصمت */
+  const wantT = /^TQT\/T(\d+)/i.exec(String(entry || ''));
+  if (wantT){
+    const all = (Sim.pnr.tsts || (Sim.pnr.tst ? [Sim.pnr.tst] : []));
+    const hit = all.find(t => String(t.number || '').replace(/\D/g, '') === String(wantT[1]).padStart(5, '0'));
+    if (!hit) return bad('NO TST RECORD EXISTS',
+      'مفيش TST بالرقم ' + wantT[1] + ' على الريكورد. الـTSTs الموجودة: ' +
+      (all.length ? all.map(t => t.number).join(' ') : 'مفيش') + '.');
+    Sim.pnr.tst = hit;
+  }
   if (!Sim.pnr.tst){
     /* نص أماديوس الموثّق: تحذير إن فيه TSTs متمسوحة — بيتعرضوا بـTTH */
     if ((Sim.pnr.tstDeleted || []).length)
@@ -8456,7 +8469,10 @@ function cmdTWD(entry, P){
     if (!selected) return missing();
   } else if (!arg){
     /* أكتر من مستند على الحجز: بلوك لكل مستند بأرقامه هو */
-    const nums = (P.tickets || []).map(x => x.num);
+    /* آخر مستند لكل مسافر بس — المستندات اللي اتبدلت بتتعرض بأرقامها */
+    const latestByPax = {};
+    (P.tickets || []).forEach(t => { latestByPax[Number(t.pax) || 1] = t; });
+    const nums = Object.keys(latestByPax).map(k => latestByPax[k].num);
     if (nums.length > 1){
       const blocks = nums.map(nm => { const tk = ticketOf(P, nm); return tk ? tktBlock(tk, P.locator) : null; }).filter(Boolean);
       if (blocks.length) return ok(blocks.join('\n\n'),
@@ -8895,6 +8911,8 @@ function issueExchange(P, ending){
     reissues: (old.reissues || 0) + 1
   };
   nt.coupons.forEach(c => { c.basis = t.fare.basis; });
+  /* المستند الحالي بقى الجديد — من غيره TWD بيفضل يقرا المستند القديم من الكاش */
+  P.eticket = nt;
   /* التذكرة الجديدة مطابقة لخط السفر الحالي. علامة «محتاج إعادة إصدار» بتتشال بس لما
      كل الركاب اللي عليهم مستندات يبقوا اتعملهم إعادة إصدار — وإلا التانيين يقفل عليهم الباب. */
   nt.needsReissue = false;
