@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 141 -->
+<!-- AMADEUS-SIM BUILD 142 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5161,6 +5161,8 @@ const COND = {
   'NAMES EXCEED 9 - NEED CORPORATION/GROUP NAME': [2887, 'الحجز العادي بياخد 9 مسافرين. لعشرة أو أكتر لازم حجز مجموعة: NG<عدد><اسم> الأول.'],
   'GROUP RESTRICTED':                 [2115,  'إصدار تذاكر المجموعة مش في المحاكي: بيتعمل مع شركة الطيران بره الشاشة. المحاكي بيقف عند TST المجموعة مسعّر مع الـtour code والـendorsement.'],
   'NEED GROUP NAME':                  [1980,  'محتاج اسم مجموعة على الحجز: NG<عدد المسافرين><اسم المجموعة>.'],
+  /* اسم مجموعة قصير: مفيش نص بكده في جدول رسايل الهوست، فالنص المطبوع ده بتاعنا (ملاحظة تدريب). */
+  'GROUP NAME TOO SHORT':             [1980,  'اسم المجموعة لازم 3 حروف على الأقل. الاسم اللي حرفين بيرفضه أماديوس. (النص المطبوع ده بتاع المحاكي — مفيش كود مطابق في جدول الهوست.)', 'GROUP NAME TOO SHORT'],
   'RESTRICTED/NEED GROUP NAME':       [3085,  'بيع المجموعة محتاج اسم مجموعة الأول: NG<عدد><اسم>.'],
   'CHECK NUMBER IN GROUP':            [2605,  'عدد الأسماء بيعدّي عدد مسافري المجموعة.'],
   'GROUP NOT APPLICABLE':             [2113,  'مفيش اسم مجموعة على الحجز، فالأمر ده مش منطبق.'],
@@ -5742,19 +5744,31 @@ function cmdSI(entry){
 function cmdNG(entry){
   if (!Sim.pnr) return noPnr();
   if (Sim.pnr.ticketed) return bad('INVALID - TICKETED PNR', 'بعد الإصدار مينفعش تضيف أو تغيّر اسم مجموعة.');
-  const m = /^NG(\d{1,3})([A-Z][A-Z0-9 ]{1,52})$/.exec(entry);
+  const m = /^NG(\d{1,3})([A-Z][A-Z0-9 ]*)$/.exec(entry);
   if (!m) return bad('NEED GROUP NAME', 'NG<عدد المسافرين><اسم المجموعة> — مثال: NG20TOURGROUP (من 1 لـ99 مسافر، والاسم لحد 53 حرف).');
   const total = Number(m[1]);
-  if (total < 1 || total > 99) return bad('NEED GROUP NAME', 'عدد مسافري المجموعة من 1 لـ99.');
+  if (total < 1 || total > 99) return bad('CHECK NUMBER IN GROUP', 'عدد مسافري المجموعة من 1 لـ99.');
   const name = m[2].trim();
-  if (name.length < 3) return bad('NEED GROUP NAME', 'اسم المجموعة لازم يكون 3 حروف على الأقل.');
+  if (name.length < 3) return bad('GROUP NAME TOO SHORT', 'اسم المجموعة لازم يكون 3 حروف على الأقل: NG<العدد><الاسم>.');
+  if (name.length > 53) return bad('INVALID GROUP NAME', 'اسم المجموعة لحد 53 حرف.');
+  /* إعادة إدخال NG مش بتصفّر العدّاد: الأسماء اللي على الحجز فضلت عليه،
+     فالباقي بيتحسب من جديد على العدد الجديد. (كان بيصفّر NM: 0 وده كان غلط.) */
+  const named = (Sim.pnr.group && Sim.pnr.group.named) || Sim.pnr.names.filter(n => String(n.ptc || 'ADT').toUpperCase() !== 'INF').length;
+  if (named > total)
+    return bad('CHECK NUMBER IN GROUP', 'على الحجز ' + named + ' اسم، والعدد اللي كتبته ' + total + '. زوّد العدد أو امسح أسماء الأول (XE).');
+  const had = Sim.pnr.groupName;
   Sim.pnr.groupName = name;
-  Sim.pnr.group = { total, left: total, named: 0 };
+  Sim.pnr.group = { total, named, left: Math.max(0, total - named) };
   Sim.pnr.logChange('NG', String(total) + name);
-  ev('NG', { name, total });
-  return ok(Sim.pnr.display(),
-    'الحجز بقى حجز مجموعة: ' + total + ' مسافر باسم "' + name + '". سطر 0 بيعرض الباقي من غير اسم وعدد الأسماء اللي اتسجلت. ' +
-    'الأسماء بتتسجل عادي بـ NM، والبيع بيبقى بند مجموعة (SS<عدد><درجة><سطر>/SG). اسم المجموعة يتعدّل بـ 0/<الاسم الجديد> قبل ما تقفل الترانزاكشن بس.');
+  ev('NG', { name, total, named });
+  const changed = had && had !== name
+    ? errText('WARNING : GROUP NAME CHANGE WILL FORCE ET - REENTER INPUT') + '\n'
+    : '';
+  return ok(changed + Sim.pnr.display(),
+    'الحجز بقى حجز مجموعة: ' + total + ' مسافر باسم "' + name + '". سطر 0 بيعرض الباقي من غير اسم وعدد الأسماء اللي اتسجلت' +
+    (named ? ' (فيه ' + named + ' اسم مسجلين فعلًا، فالباقي ' + Math.max(0, total - named) + ').' : '.') +
+    ' الأسماء بتتسجل عادي بـ NM، والبيع بيبقى بند مجموعة (SS<عدد><درجة><سطر>/SG). اسم المجموعة يتعدّل بـ 0/<الاسم الجديد> قبل ما تقفل الترانزاكشن بس.' +
+    (had && had !== name ? ' اسم المجموعة اتغيّر من "' + had + '" لـ "' + name + '" — أماديوس بتحذّر إن ده بيفرض إعادة إصدار.' : ''));
 }
 
 /* 0/<اسم جديد> — تعديل اسم المجموعة قبل نهاية الترانزاكشن */
@@ -5803,7 +5817,7 @@ function cmdNM(entry){
     .replace(/(MR|MRS|MS|MSTR|MISS|DR)\s+(?=\d*[A-Z][A-Z' ]*\/)/g, '$1\u0002')
     .replace(/(MR|MRS|MS|MSTR|MISS|DR)\s*\/(?=\d*[A-Z][A-Z' ]*\/)/g, '$1\u0002')
     /* اسم تاني بنفس اللقب: NM2ALPHA/BETA MR/GAMMA MRS */
-    .replace(/(MR|MRS|MS|MSTR|MISS|DR)\s*\/(?=[A-Z][A-Z' ]*(?:\s|$))/g, '$1\u0002');
+    .replace(/(MR|MRS|MS|MSTR|MISS|DR)\s*\/(?=[A-Z][A-Z' ]*(?:\(|\s|$))/g, '$1\u0002');
   const chunks = marked.split('\u0002').map(x => x.trim()).filter(Boolean);
   if (!chunks.length) return bad('INVALID FORMAT', 'The name needs LAST/FIRST.');
   const records = [];
@@ -8994,33 +9008,62 @@ function refundRecord(P, tk, opts){
 }
 
 function refundTotal(rec){
-  return (rec.farePaid - rec.fareUsed) + rec.taxRefund - rec.penalty;
+  /* مثال السجل الرسمي: FARE REFUND + TAX REFUND - CP CANX FEE - MF MISC FEE = REFUND TOTAL */
+  return (rec.farePaid - rec.fareUsed) + rec.taxRefund - rec.penalty - (rec.miscFee || 0);
 }
 
 function refundBlock(rec){
   const cur = rec.currency;
   const ed = f => rec.edited[f] ? '  *' : '';
+  /* شكل السجل من صفحة أماديوس «How to display a refund record»:
+     https://servicehub.amadeus.com/c/portal/view-solution/782846/how-to-display-a-refund-record-cryptic-
+     وصف في عمود، والمبلغ على اليمين في عمود واحد، والعملة بتظهر على سطر الأجرة المدفوعة بس.
+     غرامة الإلغاء اسمها CP CANX FEE — مفيش سطر اسمه PENALTY في أماديوس. */
+  const money = v => Number(v || 0).toFixed(2);
+  const row = (label, desc, amount, curTok, tail) =>
+    String(label || '').padEnd(4) + String(desc || '').padEnd(23) + String(curTok || '').padStart(3) +
+    money(amount).padStart(12) + (tail || '');
+  const docParts = String(rec.doc || '').replace('-', ' ').trim().split(/\s+/);
+  const carrier = docParts.length > 1 ? docParts[0] : '';
+  const number = docParts.length > 1 ? docParts[1] : (docParts[0] || '');
+  const cpnsShown = (rec.couponList && rec.couponList.length) ? rec.couponList : (rec.coupon != null ? [rec.coupon] : []);
+  /* عدد الكوبونات على سطر المستند = الكوبونات اللي بتترد في السجل ده */
+  const cpnsCount = cpnsShown.length || rec.cpns || 1;
+  const cpnsText = cpnsShown.length ? cpnsShown.join(' ') : '';
+  const seq = rec.seq || (rec.coupon || 1);
+  const now = simNow();
+  const refundDate = rec.refundedOn || (ddmmm(now) + String(now.getFullYear()).slice(2));
+  /* كود سلطة الشركة بييجي مع الاسترداد الإلكتروني — هنا رمز ثابت مشتق من رقم المستند (محاكاة) */
+  let h = 0;
+  for (const ch of String(number || '')) h = (h * 31 + ch.charCodeAt(0)) % 1679616;
+  const auth = (carrier || '000') + 'S' + ('000000' + h.toString(36).toUpperCase()).slice(-9);
   const L = [];
   L.push('TRF' + rec.doc);
-  L.push('REFUND RECORD                    AGT-XXXXXXXX ' + AGENT_SIGN + '/' + rec.issued.slice(0, 5) + ' C TKT-' + (rec.intl ? 'Y' : 'D'));
+  L.push('');
+  L.push('REFUND RECORD   ' + (carrier ? carrier + ' ' : '') + number + ' ' + seq + ' AGT-XXXXXXXX ' + AGENT_SIGN + '/' +
+    refundDate + ' F TKT-N');
   L.push('NM  NAME        ' + rec.pax + ed('NM'));
   L.push('I   ISSUED      ' + rec.issued);
-  L.push('D1  DOCUMENT    ' + rec.doc.replace('-', ' ') + ' ' + rec.cpns + ' CPNS' + ed('D1'));
+  L.push('D1  DOCUMENT    ' + (carrier ? carrier + ' ' : '') + number + ' ' + cpnsCount + ' CPNS' + (cpnsText ? ' ' + cpnsText : '') + ed('D1'));
   L.push('');
-  L.push('F   FARE PAID              ' + padMoney(cur, rec.farePaid, 12) + ed('F'));
-  L.push('U   FARE USED              ' + padMoney(cur, rec.fareUsed, 12) + ed('U'));
-  L.push('    FARE REFUND            ' + padMoney(cur, rec.farePaid - rec.fareUsed, 12));
-  L.push('XT  TAX REFUND             ' + padMoney(cur, rec.taxRefund, 12) + ' >TRFT' + ed('XT'));
-  /* سطر الغرامة بيظهر دايمًا — 0.00 معناها إن مفيش غرامة على المستند ده (اتخصمت على مستند تاني مثلًا) */
-  L.push('    PENALTY                ' + padMoney(cur, rec.penalty || 0, 12) + ed('CP'));
-  L.push('    REFUND TOTAL           ' + padMoney(cur, refundTotal(rec), 12));
-  L.push('');
-  L.push('FM  COMMISSION             ' + padMoney(cur, rec.commission, 12) + ed('FM'));
-  L.push('FP1 ' + rec.fop + '              ' + padMoney(cur, refundTotal(rec), 12) + ed('FP1'));
-  L.push('');
-  L.push('S   ITINERARY              ' + (rec.intl ? 'INTERNATIONAL' : 'DOMESTIC'));
+  L.push(row('F', 'FARE PAID', rec.farePaid, cur) + ed('F'));
+  L.push(row('U', 'FARE USED', rec.fareUsed) + ed('U'));
+  L.push(row('', 'FARE REFUND', rec.farePaid - rec.fareUsed));
+  L.push(row('CP', 'CANX FEE', rec.penalty || 0) + ed('CP'));
+  if (rec.miscFee) L.push(row('MF', 'MISC FEE', rec.miscFee));
+  L.push(row('XT', 'TAX REFUND', rec.taxRefund, '', ' >TRFT') + ed('XT'));
+  L.push(row('OP', 'OB FEE PAID', rec.obFee || 0));
+  L.push(row('', 'OB FEE REFUND', rec.obFeeRefund || 0, '', ' >TRFOB'));
+  L.push(row('', 'REFUND TOTAL', refundTotal(rec)));
+  L.push(row('FM', 'COMMISSION', rec.commission) + ed('FM'));
+  if (rec.penalty > 0 && rec.canxCommission) L.push(row('XM', 'CANX FEE COMMISSION', rec.canxCommission));
+  L.push(row('FP1', rec.fop, refundTotal(rec)) + ed('FP1'));
+  if (rec.tourCode) L.push('TC  TOUR CODE       ' + rec.tourCode);
   if (rec.remark) L.push('RM  ' + rec.remark);
   if (rec.waiver) L.push('WA  ' + rec.waiver);
+  L.push('');
+  L.push('S   ITINERARY              ' + (rec.intl ? 'INTERNATIONAL' : 'DOMESTIC'));
+  L.push('AA  AIRLINE AUTHORITY       ' + auth);
   if (rec.atc) L.push('ATC REFUND - ANY HAND EDIT MARKED * AFFECTS THE ATC GUARANTEE');
   return L.join('\n');
 }
@@ -9100,6 +9143,16 @@ function cmdTRF(entry, P){
   if (badSel) return bad('INVALID FORMAT',
     'الاختيارات المسموحة بعد رقم المستند: /P<مسافر> /L<سطر FA> /C<كوبون> /CP<غرامة> /FULL /TAX /ATC /ATC/INV /EMD /WA<كود>. ' +
     'اللي كتبته (' + badSel + ') مش منها — ومفيش استرداد اتعمل. لكوبون واحد: TRF<رقم التذكرة>/C1.');
+  /* TRF لوحده مابيختارش تذكرة بنفسه: بيعرض الاسترداد المعلّق اللي بتشتغل عليه،
+     ولو مفيش معلّق وفيه أكتر من تذكرة على الريكورد لازم رقم المستند. */
+  if (!raw.trim()){
+    const pend = (P.refund && !P.refund.processed) ? P.refund : null;
+    if (pend) return ok(refundBlock(pend),
+      'ده سجل الاسترداد المعلّق اللي بتشتغل عليه. عدّل اللي محتاجه بـ TRFU، وبعدين TRFP للتنفيذ، أو TRFIG تلغيه.');
+    const docs = (P.ticketNumbers || []).slice();
+    if (docs.length > 1) return bad('TICKET NUMBER NOT ENTERED',
+      'على الحجز ' + docs.length + ' تذاكر (' + docs.join(' / ') + '). اكتب TRF<رقم التذكرة> أو TRF/L<سطر FA> عشان تحدد المستند اللي بيترد.');
+  }
   /* اختيار EMD: TRF<رقم الـEMD> · TRF/L<سطر الـEMD> · TRF/EMD */
   const emdWant = /\/EMD/.test(raw);
   const bare = /^\s*(\d{3}-?\d{10})\s*(\/.*)?$/.exec(raw);
