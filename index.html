@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 194 -->
+<!-- AMADEUS-SIM BUILD 195 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5440,6 +5440,7 @@ function loadRecords(){
         if (/^\d{4}-\d{2}-\d{2}T/.test(sg.dt)){ const iso = new Date(sg.dt); if (!isNaN(iso.getTime())) { sg.dt = iso; return; } }
         if (typeof parseDDMMM === 'function'){ const d = parseDDMMM(sg.dt); if (d) sg.dt = d; }
       });
+      if (typeof repairIssuedPax === 'function') repairIssuedPax(p);
       Sim.saved[loc] = p; n++;
     } catch (e) {}
   });
@@ -6290,10 +6291,36 @@ function clonePnr(p){
   return c;
 }
 
+/* issuedPax = خريطة «رقم المسافر → رقم تذكاره». مصدرها الحقيقي سجلات المستندات
+   (P.tickets)؛ الخريطة المحفوظة ممكن ترجع ناقصة أو فاضية بعد التخزين/الاسترجاع،
+   وساعتها TTP بيحسب الراكب من غير تذكرة ويصدر له تانية (فلوس على العميل).
+   بنعيد بناءها من المستندات، والمستند الملغي (void) مايرجعش حي. */
+function repairIssuedPax(P){
+  if (!P || !Array.isArray(P.tickets)) return P;
+  const map = {};
+  P.tickets.forEach(t => {
+    if (!t || t.pax == null || !t.num) return;
+    if (typeof ticketIsVoided === 'function' && ticketIsVoided(P, t.num)) return;
+    map[Number(t.pax)] = t.num;
+  });
+  if (!Object.keys(map).length) return P;
+  P.issuedPax = P.issuedPax || {};
+  Object.keys(P.issuedPax).forEach(k => {
+    if (P.issuedPax[k] && typeof ticketIsVoided === 'function' && ticketIsVoided(P, P.issuedPax[k])) delete P.issuedPax[k];
+  });
+  Object.keys(map).forEach(k => { P.issuedPax[k] = map[k]; });
+  /* الراكب اللي مستنده في سجلات المستندات بيبقى متذاكر — العلم ده بيوقف
+     مسار الإصدار الأول في TTP، ومن غيره بيتصدر له تذكرة تانية */
+  P.ticketed = true;
+  if (P.names && P.names.length) P.ticketComplete = P.names.every((_, i) => P.issuedPax[i + 1]);
+  return P;
+}
+
 function readSavedPnr(loc){
   const p = Sim.saved[loc];
   if (!p) return bad('NO PNR FOUND FOR ', 'No matching record locator in the simulator.');
   Sim.pnr = clonePnr(p);
+  if (typeof repairIssuedPax === 'function') repairIssuedPax(Sim.pnr);
   Sim.lastLocator = loc;
   ev('RT', {locator:loc});
   return ok(p.display());
