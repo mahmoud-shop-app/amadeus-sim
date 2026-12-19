@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 138 -->
+<!-- AMADEUS-SIM BUILD 139 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -5358,7 +5358,12 @@ function loadRecords(){
     try {
       const p = Object.assign(new PNR(), data.records[loc]);
       /* التواريخ راجعة كنصوص بعد التخزين: السيجمنتس بتتفك بـ parseDDMMM */
-      (p.segments || []).forEach(sg => { if (typeof sg.dt === 'string' && typeof parseDDMMM === 'function'){ const d = parseDDMMM(sg.dt); if (d) sg.dt = d; } });
+      (p.segments || []).forEach(sg => {
+        if (typeof sg.dt !== 'string') return;
+        /* التواريخ بترجع ISO من التخزين: بنرجّعها Date عشان العرض يطبع 24DEC مش timestamp */
+        if (/^\d{4}-\d{2}-\d{2}T/.test(sg.dt)){ const iso = new Date(sg.dt); if (!isNaN(iso.getTime())) { sg.dt = iso; return; } }
+        if (typeof parseDDMMM === 'function'){ const d = parseDDMMM(sg.dt); if (d) sg.dt = d; }
+      });
       Sim.saved[loc] = p; n++;
     } catch (e) {}
   });
@@ -6492,10 +6497,13 @@ function pricePnr(entry, withTst){
   L.push('LAST TKT DTE ' + lastTktDate() + ' LT in POS');
   L.push('-'.repeat(60));
   L.push('     AL FLGT  BK T DATE  TIME  FARE BASIS      NVB  NVA   BG');
-  Sim.pnr.segments.filter(sg => !sg.arnk).forEach(sg => {
+  /* أساس الأجرة لكل سيجمنت من بياناته هو — نفس اللي في السعر والـTQT */
+  const fxBases = fare.legBases || [];
+  Sim.pnr.segments.filter(sg => !sg.arnk).forEach((sg, i) => {
+    const basis = fxBases[i] || fare.basis;
     L.push(' ' + sg.org);
     L.push(' ' + sg.dst + ' ' + (sg.al + ' ' + sg.flt).padEnd(6) + ' ' + sg.cls + '  ' + sg.cls + ' ' +
-      ddmmm(sg.dt) + ' ' + sg.dep + '  ' + fare.basis.padEnd(15) + ddmmm(sg.dt) + ' ' + fare.bag);
+      ddmmm(sg.dt) + ' ' + sg.dep + '  ' + String(basis).padEnd(15) + ddmmm(sg.dt) + ' ' + fare.bag);
   });
   L.push('');
   const dstr = ddmmm(simNow()) + String(simNow().getFullYear()).slice(2);
@@ -11969,16 +11977,29 @@ document.addEventListener('keydown', ev => {
 $('#btn-ir').addEventListener('click', () => { const a = AREAS[activeArea]; a.input.value = 'IG'; submit(a); });
 $('#btn-er').addEventListener('click', () => { const a = AREAS[activeArea]; a.input.value = 'ER'; submit(a); });
 /* مسح كل شغل التدريب المحفوظ في المتصفح — مش بيمسح الشاشة بس، بيمسح الريكوردات كلها */
+/* مسح كل شغل التدريب: ضغطة أولى بتسأل، والتانية بتمسح (مفيش نافذة تأكيد عشان تشتغل في كل بيئة) */
+let clearArmed = false, clearTimer = null;
 const clearAllBtn = document.getElementById('btn-clearall');
-if (clearAllBtn) clearAllBtn.addEventListener('click', () => {
-  if (!window.confirm('Delete every saved training record in this browser?')) return;
-  if (typeof clearStoredRecords === 'function') clearStoredRecords();
-  Object.keys(AREAS).forEach(k => { const s = AREAS[k].session; if (s && s.reset) s.reset(); });
-  const a = AREAS[activeArea];
-  if (a && a.session) { Sim = a.session; }
-  if (typeof render === 'function') render();
-  if (a && a.input) { a.input.value = ''; a.input.focus(); }
-});
+if (clearAllBtn){
+  clearAllBtn.addEventListener('click', () => {
+    if (!clearArmed){
+      clearArmed = true;
+      clearAllBtn.textContent = 'Click again to delete all';
+      clearTimer = setTimeout(() => { clearArmed = false; clearAllBtn.textContent = 'Clear all work'; }, 5000);
+      return;
+    }
+    clearTimeout(clearTimer);
+    clearArmed = false;
+    clearAllBtn.textContent = 'Clear all work';
+    if (typeof clearStoredRecords === 'function') clearStoredRecords();
+    Object.keys(AREAS).forEach(k => { const s = AREAS[k].session; if (s && s.reset) s.reset(); });
+    const a = AREAS[activeArea] || AREAS.A;
+    if (a && a.session) Sim = a.session;
+    try { if (typeof render === 'function') render(); } catch (e) { }
+    try { if (typeof updateStatus === 'function') updateStatus(); } catch (e) { }
+    if (a && a.input){ a.input.value = ''; a.input.focus(); }
+  });
+}
 $('#t-close').addEventListener('click', () => toggleTraining(false));
 /* Start: يفتح صفحة أوامر جديدة جنب اللي مفتوحة، ولها برومبت وسكرول لوحدها */
 /* تابات صفحات الأوامر تحت شريط التابات (زي شاشته) */
@@ -12314,14 +12335,15 @@ function demoBoot(){
     if (params.get('training') === '1') toggleTraining(true);
     setActive('A');
   }
-  if (!raw){ try { demoBoot(); } catch (e) { } }
-  /* ريكوردات الجلسات السابقة: بترجع من المتصفح، فالتلميذ بيكمّل تمرينه بعد refresh */
+  /* ريكوردات الجلسات السابقة: بترجع من المتصفح الأول، والريكورد التجريبي بيتكتب بس لو مفيش حاجة محفوظة */
+  let restored = 0;
   try {
     if (typeof loadRecords === 'function'){
       const a0 = AREAS[activeArea] || AREAS.A;
-      if (a0 && a0.session){ Sim = a0.session; loadRecords(); }
+      if (a0 && a0.session){ Sim = a0.session; restored = loadRecords() || 0; }
     }
   } catch (e) { }
+  if (!raw && !restored){ try { demoBoot(); } catch (e) { } }
   updateStatus();
 })();
 
