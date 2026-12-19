@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- AMADEUS-SIM BUILD 115 -->
+<!-- AMADEUS-SIM BUILD 116 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -9623,6 +9623,21 @@ function splitInto(p, people){
   }
   copy.names=people.map(i=>copy.names[i-1]);
   if (p.tst) copy.tst=cloneSplitTst(p.tst,copy,people);
+  /* الخدمات المسعّرة بتمشي مع مسافرها: TSM مسافر مش في الجزء ده مابيتنقلش،
+     والـTSM بيفضل مربوط بنفس الـSSR (النسخة بتحمل نفس الأرقام) */
+  if (Array.isArray(p.tsms) && p.tsms.length){
+    copy.tsms = p.tsms.filter(t => {
+      /* TSM من غير رقم مسافر بيبقى على أول مسافر */
+      if (!nm.get(Number(t.pax || 1))) return false;
+      if (t.ssrSid != null && !(copy.ssrs || []).some(el => el.sid === t.ssrSid)) return false;
+      return true;
+    }).map(t => {
+      const nt = Object.assign({}, t);
+      nt.pax = nm.get(Number(t.pax || 1));
+      return nt;
+    });
+    copy.tsms.forEach((t, i) => { t.n = i + 1; });
+  }
   if (p.docStatus) copy.docStatus=Object.assign({},p.docStatus);
   const passengers=copy.paxCount();
   for (const s of copy.segments) s.pax=passengers;
@@ -9640,7 +9655,15 @@ function trainingSplitEntry(entry){
     }
     if (entry==='RT') return ok(splitDisplay(Sim.pnr,tx.phase==='child'?'ASSOCIATE':'PARENT'));
     /* RT<لوكيتر> وسط تقسيم: بنقفل التقسيم ونسترجع السجل المطلوب من المسار العادي */
-    if (/^RT\s*[A-Z0-9]{5,6}$/.test(entry.replace(/\s+/g,''))){ Sim.split=null; return null; }
+    const rtLoc = /^RT\s*([A-Z0-9]{5,6})$/.exec(entry.replace(/\s+/g, ''));
+    if (rtLoc){
+      const want = rtLoc[1];
+      /* الأصل في الشاشة هو الأصل بعد التقسيم (بالباقي بس) — مش نسخة الملف القديمة */
+      if (tx.parent && want === tx.parent.locator){ tx.phase = 'parent'; Sim.pnr = tx.parent; return ok(splitDisplay(tx.parent, 'PARENT')); }
+      if (tx.child && want === tx.child.locator){ tx.phase = 'child'; Sim.pnr = tx.child; return ok(splitDisplay(tx.child, 'ASSOCIATE')); }
+      Sim.split = null; return null;
+    }
+    if (/^RT/.test(entry)) return null;
     if (/^RF/.test(entry)){const r=cmdRF(entry);return r.cls==='err'?r:ok(splitDisplay(Sim.pnr,tx.phase==='child'?'ASSOCIATE':'PARENT'),r.explain);}
     if (/^(?:HE|RH)/.test(entry)) return null;
     /* ER / ET على الحجز المساعد زي أي حجز: بيفتحله لوكيتر ويحفظه، وبعدها EF يرجّع للأسامه */
@@ -9649,7 +9672,7 @@ function trainingSplitEntry(entry){
       if (missing.length) return bad(missing[0],'Complete the associate PNR before the end of transaction.');
       if (!Sim.pnr.locator){
         Sim.pnr.locator=makeLocator();
-        while(Sim.saved[Sim.pnr.locator]) Sim.pnr.locator=makeLocator();
+        while(Sim.saved[Sim.pnr.locator] || Sim.pnr.locator===tx.parent.locator) Sim.pnr.locator=makeLocator();
         Sim.pnr.splitLink={at:simNow(),loc:tx.parent.locator};
       }
       const filed=Sim.pnr;
@@ -9667,7 +9690,7 @@ function trainingSplitEntry(entry){
       }
       if (!child.locator){
         child.locator=makeLocator();
-        while(Sim.saved[child.locator]) child.locator=makeLocator();
+        while(Sim.saved[child.locator] || child.locator===tx.parent.locator) child.locator=makeLocator();
         child.saved=true; child.createdAt=simNow();
         child.splitLink={at:simNow(),loc:tx.parent.locator};
         Sim.saved[child.locator]=child;
@@ -9692,7 +9715,9 @@ function trainingSplitEntry(entry){
   if (!m) return bad('INVALID FORMAT');
   const p=Sim.pnr;
   if (!p || !p.saved || !p.locator) return noPnr();
-  if (p.ticketed || p.manualTickets?.length || p.svcs?.length)
+  const docs = (p.ticketNumbers || []).length + Object.keys(p.issuedPax || {}).length +
+    (p.manualTickets || []).length + (p.svcs || []).length + (p.emds || []).length;
+  if (p.ticketed || docs || p.eticket || p.oldTicket)
     return bad('CHECK FORMAT','التقسيم في النسخة دي مابيشمل حجز مصدر تذاكر أو عليه مستند خدمة (EMD) — المستندات دي بتتقسم مع شركة الطيران. الحجز المتسعّر عادي بيتقسم والـTST بيمشي مع كل جزء.');
   const selected=splitIndexes(m[1]);
   if (!selected || selected.some(n=>!p.names[n-1])) return bad('INVALID PASSENGER');
